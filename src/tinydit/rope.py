@@ -13,13 +13,15 @@ import torch
 
 
 def freqs_2d(h: int, w: int, head_dim: int, theta: float = 10000.0,
-             device=None, dtype=torch.float32):
-    """-> cos, sin each (h*w, head_dim//2)"""
+             device=None, dtype=torch.float32, scale: float = 1.0):
+    """-> cos, sin each (h*w, head_dim//2). `scale` multiplies the (row, col) positions: a model trained on
+    a 16-wide grid and continued on a 32-wide one can keep every distance in the range it has seen with
+    scale=0.5, at the price of neighbours sitting half a step apart."""
     assert head_dim % 4 == 0, "head_dim must be divisible by 4 for 2D RoPE"
     n_ax = head_dim // 4                                   # freq pairs per axis
     inv = 1.0 / (theta ** (torch.arange(n_ax, device=device, dtype=torch.float32) / n_ax))
-    y = torch.arange(h, device=device, dtype=torch.float32)
-    x = torch.arange(w, device=device, dtype=torch.float32)
+    y = torch.arange(h, device=device, dtype=torch.float32) * scale
+    x = torch.arange(w, device=device, dtype=torch.float32) * scale
     fy = torch.outer(y, inv)[:, None, :].expand(h, w, n_ax)     # (h,w,n_ax)
     fx = torch.outer(x, inv)[None, :, :].expand(h, w, n_ax)
     f = torch.cat([fy, fx], dim=-1).reshape(h * w, 2 * n_ax)    # (N, head_dim//2)
