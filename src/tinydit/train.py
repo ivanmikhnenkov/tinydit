@@ -179,13 +179,13 @@ def main():
         if cuda: w_init = [w.pin_memory() for w in w_init]
         groups = [group_of(n) for n, _ in model.named_parameters()]
     ema = EMA(model, a.ema) if main0 else None
-    step0, seen = 0, 0
+    step0, seen, secs0 = 0, 0, 0.0
     resume = a.resume and os.path.exists(a.resume)
     if resume:
         ck = torch.load(a.resume, map_location=dev, weights_only=False)
         assert ck["config"].get("pos_scale", 1.0) == a.pos_scale, "--pos-scale differs from the checkpoint's"
         model.load_state_dict(ck["model"]); opt.load_state_dict(ck["opt"]); step0 = ck["step"]
-        seen = ck.get("seen", step0 * a.bs * a.accum * world)
+        seen, secs0 = ck.get("seen", step0 * a.bs * a.accum * world), ck.get("secs", 0.0)    # secs: the run's clock goes on
         if main0: ema.load_state_dict(ck["ema"], dev)
         del ck
         print(f"  resumed from {a.resume} at step {step0}", flush=True)
@@ -299,7 +299,7 @@ def main():
     def save_full(step):
         tmp = os.path.join(out, "ckpt_last.pt.tmp")
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "ema": ema.state_dict(),
-                    "step": step, "seen": seen, "config": vars(a)}, tmp)
+                    "step": step, "seen": seen, "secs": time.time() - t0, "config": vars(a)}, tmp)
         os.replace(tmp, os.path.join(out, "ckpt_last.pt"))
         log(step=step, event="checkpoint", file="ckpt_last.pt")
 
@@ -339,7 +339,7 @@ def main():
     slow_s = float(slow_ms) / 1e3 if int(slow_r) == rank else 0.0
     print(f"  train {C.n_train:,} rows, held out {C.n_val:,} | {a.steps} steps, {world} x bs {a.bs} x accum {a.accum} = "
           f"global batch {gbs}, lr {a.lr}, shift {a.shift} -> {out}" + (f" | drills {drill}" if drill else ""), flush=True)
-    model.train(); t0 = tw = time.time(); seen_w = 0; acc = {}; nacc = nstep = 0; stopped = False
+    model.train(); tw = time.time(); t0 = tw - secs0; seen_w = 0; acc = {}; nacc = nstep = 0; stopped = False
     for step in range(step0, a.steps):
         timed = (step + 1) % a.log_every == 0
         healthy = main0 and a.health_every and (step + 1) % a.health_every == 0

@@ -47,3 +47,5 @@ further keys; the page plots every numeric key it finds.
   batch), `rank_mem_gb` (peak allocated memory), `rank_loss` (each rank's mean loss over the window), `rank_bucket`
   (only when ranks ran different buckets, which must not happen).
 - events: `stop` carries `"done": true` at the end of the run.
+- `secs` counts training wall time and goes on across a resume (the checkpoint carries it); time between a stop and its
+  resume is not counted.
