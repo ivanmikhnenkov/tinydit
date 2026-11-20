@@ -149,7 +149,7 @@ class BucketCache:
         """The fixed-input validation set: about n held-out rows whose caption, noise and timestep are functions of
         the cache alone, so every run and every step scores identical inputs. The rows come from one fixed shuffle;
         the k-th gets t = (k + 0.5) / n (stratified uniformly over [0, 1], not the training distribution), and its
-        caption and noise seed come from a hash of (source, id). -> [{b, i, src, ppl, long, cap, seed, t}]"""
+        caption and noise seed come from a hash of (source, id). -> [{b, i, id, src, ppl, long, cap, seed, t}]"""
         allv = [(b, int(i)) for b in sorted(self.names) for i in self.val_idx[b]]
         pick = np.random.default_rng(seed).permutation(len(allv))[:n]
         mode = "sentences" if self.has_tok else "tail"                       # the same captions whatever --long-mode
@@ -157,7 +157,7 @@ class BucketCache:
         for k, j in enumerate(pick):
             b, i = allv[j]; r = self.rows[b][i]
             h = zlib.crc32(f"{r['src']}/{r.get('id', i)}".encode()); rr = np.random.default_rng(h); lg = bool(rr.random() < 0.5)
-            out.append({"b": b, "i": i, "src": r["src"], "ppl": r.get("ppl"), "long": lg, "seed": h, "t": (k + 0.5) / len(pick),
+            out.append({"b": b, "i": i, "id": r.get("id", i), "src": r["src"], "ppl": r.get("ppl"), "long": lg, "seed": h, "t": (k + 0.5) / len(pick),
                         "cap": self._long(r, rr, mode) if lg else str(rr.choice(r["short"]))})
         return out
 

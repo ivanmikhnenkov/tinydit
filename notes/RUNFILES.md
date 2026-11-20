@@ -42,6 +42,8 @@ further keys; the page plots every numeric key it finds.
 
 ## Further keys train.py writes (beyond the above)
 - meta.json: `res` (side of the square bucket).
+- `val_set.json`: the fixed-input validation rows (bucket, row, caption, noise seed, t), frozen at the first start so a
+  resume scores the same inputs even if rows were added to the cache.
 - train lines: `rank_fwd_ms` (forward alone, per rank: a rank's own compute; `fwd_bwd` minus it is the backward with the
   gradient all-reduce, where the other ranks wait for a slow one), `rank_prep_ms` (the loader thread's time for its last
   batch), `rank_mem_gb` (peak allocated memory), `rank_loss` (each rank's mean loss over the window), `rank_bucket`

@@ -201,7 +201,12 @@ def main():
     gbs = a.bs * a.accum * world
     if ddp and a.eval_every:
         print("  DDP: no scoring in the loop; score EMA snapshots with tinydit.evalckpt", flush=True); a.eval_every = 0
-    VAL = C.fixed_val(a.val_n) if a.val_every else []
+    VAL = []
+    if a.val_every:   # frozen in the run directory at the first start: a resume scores the same inputs if rows were added
+        vp = os.path.join(out, "val_set.json")
+        VAL = json.load(open(vp)) if os.path.exists(vp) else C.fixed_val(a.val_n)
+        assert all(C.rows[x["b"]][x["i"]].get("id", x["i"]) == x["id"] for x in VAL), f"{vp}: its rows moved in the cache"
+        if main0 and not os.path.exists(vp): json.dump(VAL, open(vp + ".tmp", "w")); os.replace(vp + ".tmp", vp)
     vsrc = sorted({x["src"] for x in VAL}); vppl = C.has_ppl
     FILM = film_prompts(a.film, C.res) if a.film_every else []
     null_ctx, null_msk = C.null()
