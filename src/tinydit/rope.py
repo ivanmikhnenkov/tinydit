@@ -16,10 +16,14 @@ def freqs_2d(h: int, w: int, head_dim: int, theta: float = 10000.0,
              device=None, dtype=torch.float32, scale: float = 1.0):
     """-> cos, sin each (h*w, head_dim//2). `scale` multiplies the (row, col) positions: a model trained on
     a 16-wide grid and continued on a 32-wide one can keep every distance in the range it has seen with
-    scale=0.5, at the price of neighbours sitting half a step apart."""
+    scale=0.5, at the price of neighbours sitting half a step apart. A sequence of head_dim//4 factors scales each
+    frequency on its own: the high frequencies are periodic within a few tokens and carry "which neighbour",
+    so they can stay at 1.0, while the low frequencies carry "where in the picture" and take the 0.5."""
     assert head_dim % 4 == 0, "head_dim must be divisible by 4 for 2D RoPE"
     n_ax = head_dim // 4                                   # freq pairs per axis
     inv = 1.0 / (theta ** (torch.arange(n_ax, device=device, dtype=torch.float32) / n_ax))
+    if not isinstance(scale, (int, float)):                # one factor per frequency pair, highest frequency first
+        inv = inv * torch.as_tensor(scale, device=device, dtype=torch.float32); scale = 1.0
     y = torch.arange(h, device=device, dtype=torch.float32) * scale
     x = torch.arange(w, device=device, dtype=torch.float32) * scale
     fy = torch.outer(y, inv)[:, None, :].expand(h, w, n_ax)     # (h,w,n_ax)
