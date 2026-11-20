@@ -116,6 +116,8 @@ def main():
                    help="long captions over 128 tokens: whole sentences that fit (default when rows have long_tok) or the hard cut")
     p.add_argument("--ema", type=float, default=0.9999)
     p.add_argument("--shift", type=float, default=2.8, help="timestep shift alpha for training and sampling")
+    p.add_argument("--sample-shift", type=float, default=None,
+                   help="shift for the filmstrip and the scored snapshots when it differs from the training one (default: --shift)")
     p.add_argument("--w-cos", type=float, default=1.0); p.add_argument("--w-disp", type=float, default=0.5)
     p.add_argument("--pos-scale", type=float, default=1.0, help="RoPE position scale (rope.freqs_2d)")
     p.add_argument("--no-compile", action="store_true")
@@ -140,6 +142,7 @@ def main():
     p.add_argument("--grad-bf16", action="store_true", help="DDP: all-reduce gradients in bf16 (half the traffic; rounded)")
     p.add_argument("--drill", action="append", default=[], help="failure drill: same-seed | slow-data=MS | slow-rank=R:MS")
     a = p.parse_args()
+    if a.sample_shift is None: a.sample_shift = a.shift
 
     # ---- processes: torchrun starts one per GPU and sets LOCAL_RANK; without it, one process as before ----------
     ddp = "LOCAL_RANK" in os.environ
@@ -285,7 +288,7 @@ def main():
         load_ema(); mine = []
         for f in FILM[rank::world]:
             ctx, msk = C.text_for([f["text"]])
-            z = generate(emodel, ctx, msk, null_ctx, null_msk, lat_ch, f["h"] // 8, f["w"] // 8, a.eval_steps, a.cfg, f["seed"], a.shift, dev)
+            z = generate(emodel, ctx, msk, null_ctx, null_msk, lat_ch, f["h"] // 8, f["w"] // 8, a.eval_steps, a.cfg, f["seed"], a.sample_shift, dev)
             buf = io.BytesIO(); Image.fromarray(decode_chunked(ae(), z, C.mean, C.std)[0].transpose(1, 2, 0)).save(buf, "JPEG", quality=90)
             mine.append((f["i"], buf.getvalue()))
         got = [None] * world if main0 else None
@@ -297,7 +300,7 @@ def main():
         ip = os.path.join(out, "film", "index.json")
         idx = json.load(open(ip)) if os.path.exists(ip) else {"steps": []}
         idx.update(prompts=FILM, steps=sorted(set(idx["steps"]) | {step}),
-                   sampler={"steps": a.eval_steps, "cfg": a.cfg, "shift": a.shift, "pos_scale": a.pos_scale})
+                   sampler={"steps": a.eval_steps, "cfg": a.cfg, "shift": a.sample_shift, "pos_scale": a.pos_scale})
         json.dump(idx, open(ip + ".tmp", "w")); os.replace(ip + ".tmp", ip)
         log(step=step, event="film", file=f"film/{step}/")
 
@@ -328,7 +331,7 @@ def main():
         from .evalckpt import score as sc
         novel = [l.strip() for l in open(a.novel) if l.strip()] if os.path.exists(a.novel) else []
         load_ema()
-        rec = sc(emodel, C, ae(), EP, novel, out, step, seen, lat_ch, a.eval_steps, a.cfg, a.shift,
+        rec = sc(emodel, C, ae(), EP, novel, out, step, seen, lat_ch, a.eval_steps, a.cfg, a.sample_shift,
                  do_fid=bool(a.fid_every) and step % a.fid_every == 0)
         print("    eval " + " ".join(f"{k}={v:.3f}" for k, v in rec.items() if isinstance(v, float)), flush=True)
 

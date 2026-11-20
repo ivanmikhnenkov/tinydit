@@ -121,7 +121,7 @@ def main():
     model, step = load_model(a.ckpt, lat_ch, cfg["config"], device=C.dev, pos_scale=cfg.get("pos_scale"))
     seen = _seen(a.ckpt, step, run)
     aem = AE.load(cfg["ae"], os.path.join(a.models, cfg["ae"]), C.dev)
-    line = score(model, C, aem, EP, novel, out, step, seen, lat_ch, cfg["eval_steps"], cfg["cfg"], cfg["shift"],
+    line = score(model, C, aem, EP, novel, out, step, seen, lat_ch, cfg["eval_steps"], cfg["cfg"], cfg.get("sample_shift") or cfg["shift"],
                  do_fid=not a.no_fid, extra={"ckpt": os.path.basename(a.ckpt)})
     print("  " + " ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}" for k, v in line.items()), flush=True)
 

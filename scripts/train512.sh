@@ -32,7 +32,8 @@ RUN=${RUN:-s512}; CACHE=${CACHE:-out/cache/c512}; MODELS=${MODELS:-out/models}
 INIT=${INIT:-$MODELS/tinydit256/model.safetensors}
 BS=${BS:-24}; ACCUM=${ACCUM:-1}; LR=${LR:-1e-4}; WARMUP=${WARMUP:-1000}
 STEPS=${STEPS:-100000}; DECAY_START=${DECAY_START:--1}           # -1: constant after warm-up; decay later by a resume
-SHIFT=${SHIFT:-5.66}            # flow.py's rule alpha = sqrt(latent values / 4096): 2.8 at 256 px, 5.66 for 64x64x32
+SHIFT=${SHIFT:-2.8}             # training shift: 2.8 as at 256 px, or 5.66 by flow.py's rule alpha = sqrt(latent values / 4096)
+                                # SAMPLE_SHIFT (default: SHIFT) is the shift the filmstrip and the scored snapshots sample with
 POS_SCALE=${POS_SCALE:-1.0}
 export PYTHONPATH=src PYTHONUNBUFFERED=1 OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} TOKENIZERS_PARALLELISM=false
 ARGS=(--run $RUN --cache $CACHE --models $MODELS --config run1 --init $INIT --resume out/runs/$RUN/ckpt_last.pt
@@ -40,7 +41,7 @@ ARGS=(--run $RUN --cache $CACHE --models $MODELS --config run1 --init $INIT --re
       --pos-scale $POS_SCALE --log-every 20 --val-every 500 --film-every 1000 --health-every 100 --ckpt-every 2500
       --ema-snapshot-every 13000
       ${USD_PER_HOUR:+--usd-per-hour $USD_PER_HOUR} ${SINGLE_GPU_IPS:+--single-gpu-ips $SINGLE_GPU_IPS}
-      ${EXPECTED_IPS:+--expected-ips $EXPECTED_IPS})
+      ${EXPECTED_IPS:+--expected-ips $EXPECTED_IPS} ${SAMPLE_SHIFT:+--sample-shift $SAMPLE_SHIFT})
 mkdir -p out/runs/$RUN
 python scripts/gpumon.py out/runs/$RUN & MON=$!
 trap 'kill $MON 2>/dev/null' EXIT
