@@ -21,6 +21,10 @@ REASONS = {0x1: "idle", 0x2: "app_clocks", 0x4: "sw_power_cap", 0x8: "hw_slowdow
            0x20: "sw_thermal", 0x40: "hw_thermal", 0x80: "hw_power_brake", 0x100: "display_clocks"}
 
 
+CVD = os.environ.get("CUDA_VISIBLE_DEVICES", "")   # the run's GPUs when it names them by index, else every GPU
+SEL = ["-i", CVD] if CVD and all(x.strip().isdigit() for x in CVD.split(",")) else []
+
+
 def valid(field):
     r = subprocess.run(["nvidia-smi", f"--query-gpu={field}", "--format=csv,noheader", "-i", "0"], capture_output=True, text=True)
     return r.returncode == 0 and "Field" not in r.stdout
@@ -41,7 +45,7 @@ class PCIe:
     """Latest rx/tx MB/s per GPU from a `nvidia-smi dmon -s t` stream."""
     def __init__(self):
         self.v, self.p = {}, None
-        try: self.p = subprocess.Popen(["nvidia-smi", "dmon", "-s", "t", "-d", "1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try: self.p = subprocess.Popen(["nvidia-smi", "dmon", "-s", "t", "-d", "1", *SEL], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         except OSError: return
         threading.Thread(target=self._read, daemon=True).start()
     def _read(self):
@@ -79,7 +83,7 @@ def main():
     for k, cands in FIELDS.items():
         f = next((c for c in cands if valid(c)), None)
         if f: keys.append(k); names.append(f)
-    smi = subprocess.Popen(["nvidia-smi", f"--query-gpu={','.join(names)}", "--format=csv,noheader,nounits", "-lms", "1000"],
+    smi = subprocess.Popen(["nvidia-smi", f"--query-gpu={','.join(names)}", "--format=csv,noheader,nounits", "-lms", "1000", *SEL],
                            stdout=subprocess.PIPE, text=True)
     pcie, host = PCIe(), Host()
     def stop(*_):

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # scripts/train512.sh [extra train.py args]: the 512 px stage, continued from the 256 px weights. Run from the repo root.
 #
-#   RUN=s512 bash scripts/train512.sh                                  # every GPU of the box, DDP, 24 per GPU
-#   NGPU=1 CUDA_VISIBLE_DEVICES=3 RUN=s512_ps05 bash scripts/train512.sh --pos-scale 0.5   # a one-GPU arm
+#   RUN=s512 bash scripts/train512.sh                                  # every GPU of the machine, DDP, 24 per GPU
+#   NGPU=1 CUDA_VISIBLE_DEVICES=3 RUN=s512_ps05 bash scripts/train512.sh --pos-scale 0.5   # a one-GPU arm (gpumon: GPU 3 only)
 #   RUN=s512 STEPS=60000 DECAY_START=50000 bash scripts/train512.sh    # resume with a linear decay to zero from 50k
 #
 # Restarts: the same command continues from out/runs/$RUN/ckpt_last.pt when it exists (--resume wins over --init), with
@@ -23,8 +23,8 @@
 #   --drill slow-data=MS    the loader sleeps MS per batch: rank_prep_ms ~MS, rank_ms.wait up on every rank, ips down
 #   --drill slow-rank=R:MS  rank R sleeps MS before its forward: its rank_fwd_ms up by MS, fwd_bwd up on every rank
 #
-# Monitoring: scripts/gpumon.py writes out/runs/$RUN/gpu.jsonl while this runs; serve the repo root with
-# `python -m http.server 8080` and open the monitoring page there.
+# Monitoring: scripts/gpumon.py writes out/runs/$RUN/gpu.jsonl while this runs (keys in notes/RUNFILES.md); USD_PER_HOUR,
+# SINGLE_GPU_IPS and EXPECTED_IPS, when set, go into meta.json for the page that reads these files.
 set -u
 cd "$(dirname "$0")/.."
 NGPU=${NGPU:-$(nvidia-smi -L | wc -l)}
@@ -39,7 +39,8 @@ ARGS=(--run $RUN --cache $CACHE --models $MODELS --config run1 --init $INIT --re
       --bs $BS --accum $ACCUM --lr $LR --warmup $WARMUP --steps $STEPS --decay-start $DECAY_START --shift $SHIFT
       --pos-scale $POS_SCALE --log-every 20 --val-every 500 --film-every 1000 --health-every 100 --ckpt-every 2500
       --ema-snapshot-every 13000
-      ${USD_PER_HOUR:+--usd-per-hour $USD_PER_HOUR} --single-gpu-ips ${SINGLE_GPU_IPS:-95} --expected-ips ${EXPECTED_IPS:-636})
+      ${USD_PER_HOUR:+--usd-per-hour $USD_PER_HOUR} ${SINGLE_GPU_IPS:+--single-gpu-ips $SINGLE_GPU_IPS}
+      ${EXPECTED_IPS:+--expected-ips $EXPECTED_IPS})
 mkdir -p out/runs/$RUN
 python scripts/gpumon.py out/runs/$RUN & MON=$!
 trap 'kill $MON 2>/dev/null' EXIT
