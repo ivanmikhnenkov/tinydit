@@ -212,12 +212,17 @@ def main():
     null_ctx, null_msk = C.null()
 
     # ---- rank 0: run files ----------------------------------------------------------------------------------
-    if main0:
-        json.dump({"run": a.run, "config": vars(a), "params_m": round(model.n_params() / 1e6, 1),
-                   "buckets": {b: C.buckets[b] for b in C.names}, "res": C.res, "world": world, "bs": a.bs, "accum": a.accum,
-                   "global_bs": gbs, "steps": a.steps, "usd_per_hour": a.usd_per_hour, "single_gpu_ips": a.single_gpu_ips,
-                   "expected_ips": a.expected_ips, "started": int(time.time()), "weights": C.weights,
-                   "p_long": a.p_long, "cfg_drop": a.cfg_drop}, open(os.path.join(out, "meta.json"), "w"), indent=1)
+    if main0:   # rewritten at every start with this command's settings; a resume keeps the first start's time and
+        mp = os.path.join(out, "meta.json")    # the figures it does not give again
+        old = json.load(open(mp)) if resume and os.path.exists(mp) else {}
+        meta = {"run": a.run, "config": vars(a), "params_m": round(model.n_params() / 1e6, 1),
+                "buckets": {b: C.buckets[b] for b in C.names}, "res": C.res, "world": world, "bs": a.bs, "accum": a.accum,
+                "global_bs": gbs, "steps": a.steps, "usd_per_hour": a.usd_per_hour, "single_gpu_ips": a.single_gpu_ips,
+                "expected_ips": a.expected_ips, "started": old.get("started", int(time.time())), "weights": C.weights,
+                "p_long": a.p_long, "cfg_drop": a.cfg_drop}
+        for k in ("usd_per_hour", "single_gpu_ips", "expected_ips"):
+            if meta[k] is None: meta[k] = old.get(k)
+        json.dump(meta, open(mp + ".tmp", "w"), indent=1); os.replace(mp + ".tmp", mp)
         # Prompts for tinydit.evalckpt, frozen in the run directory so every scoring uses identical prompts even if
         # the cache changes (rows appended later). Created on first use, never rewritten.
         ep_path = os.path.join(out, "eval_prompts.json")
