@@ -1264,7 +1264,7 @@ function renderFilm(force) {
       const cells = fd.runs.map(r => {
         const w = H;
         if (!(r.film.steps || []).map(Number).includes(s)) return h('div', {class: 'cell miss', style: `height:${H}px;width:${w}px`}, AB ? r.tag + ' –' : '–');
-        const img = h('img', {src: `${r.dir}film/${s}/${p.i}.jpg`, loading: 'lazy', decoding: 'async', alt: `${AB ? r.tag + ' ' : ''}step ${s}: ${p.text}`});
+        const img = filmImg(r, s, p.i, {loading: 'lazy', decoding: 'async', alt: `${AB ? r.tag + ' ' : ''}step ${s}: ${p.text}`});
         img.onerror = () => { img.replaceWith(h('span', {class: 'empty', style: 'font-size:10px;padding:2px'}, 'missing')); };
         return h('button', {type: 'button', class: 'cell', style: `height:${H}px;width:${w}px`, onclick: () => openLB(p, s, r.idx)}, img, AB ? h('span', {class: 'ab'}, r.tag) : null);
       });
@@ -1272,6 +1272,19 @@ function renderFilm(force) {
     }
   }
   $('#film').replaceChildren(grid);
+}
+// A film frame. Served live it is one file. In a published copy (MONITOR_PACKED) a step is two files, each a map from
+// prompt index to a data URI: film/<step>.t.json (small frames, for the grid) and film/<step>.json (full frames,
+// fetched when a frame is opened; the small frame shows until it arrives).
+const PACKS = new Map();
+function pack(url) { let p = PACKS.get(url); if (!p) { p = fetch(url).then(r => r.ok ? r.json() : {}).catch(() => ({})); PACKS.set(url, p); } return p; }
+function filmImg(run, s, i, attrs, full) {
+  const img = h('img', attrs);
+  if (!window.MONITOR_PACKED) { img.src = `${run.dir}film/${s}/${i}.jpg`; return img; }
+  const small = pack(`${run.dir}film/${s}.t.json`).then(d => { if (d[i] && !img.dataset.full) img.src = d[i]; return d[i]; });
+  if (full) pack(`${run.dir}film/${s}.json`).then(d => { if (d[i]) { img.dataset.full = '1'; img.src = d[i]; } });
+  else small.then(ok => { if (!ok) img.dispatchEvent(new Event('error')); });
+  return img;
 }
 // lightbox: one prompt, two panes (step and run each), arrows step the right pane
 const LB = {p: null, L: {s: 0, r: 0}, R: {s: 0, r: 0}};
@@ -1290,7 +1303,7 @@ function drawLB() {
     const nav = d2 => h('button', {type: 'button', 'aria-label': d2 < 0 ? 'previous step' : 'next step', onclick: () => { const i = fd.steps.indexOf(st.s) + d2; if (i >= 0 && i < fd.steps.length) { st.s = fd.steps[i]; drawLB(); } }}, d2 < 0 ? '‹' : '›');
     const has = run.film && (run.film.steps || []).map(Number).includes(st.s);
     return h('figure', {}, h('figcaption', {}, rsel, nav(-1), sel, nav(1)),
-      has ? h('img', {src: `${run.dir}film/${st.s}/${p.i}.jpg`, alt: `step ${st.s}`}) : h('div', {class: 'empty', style: 'padding:40px;text-align:center'}, 'no image at this step'));
+      has ? filmImg(run, st.s, p.i, {alt: `step ${st.s}`}, true) : h('div', {class: 'empty', style: 'padding:40px;text-align:center'}, 'no image at this step'));
   };
   const sampler = (RUNS[LB.R.r].film || {}).sampler;
   d.replaceChildren(
