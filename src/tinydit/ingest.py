@@ -1254,9 +1254,12 @@ def run_source(name, a):
             t0 = time.time()
             try:
                 payload = src.fetch(rel)
-                if isinstance(payload, str) and not a.shards_dir:
-                    n = os.path.getsize(payload); dt = time.time() - t0
-                    rate["dl_bytes"] += n; rate["dl_s"] += dt
+                n = None
+                if isinstance(payload, str) and not a.shards_dir and os.path.getmtime(payload) >= t0 - 1:   # fetched now, not
+                    n = os.path.getsize(payload)                                                          # left from a stop
+                elif isinstance(payload, list): n = sum(len(x[1]) for x in payload if x[1])     # coco: (image, bytes)
+                if n is not None:
+                    rate["dl_bytes"] += n; rate["dl_s"] += time.time() - t0
                 return payload
             except Exception as ex:
                 if not stop.is_set(): _log(f"[{sub}] !! fetch {rel}: {type(ex).__name__}: {str(ex)[:160]}")
@@ -1370,9 +1373,16 @@ def run_source(name, a):
             return exhausted
 
         last_log = [time.time()]
+        done_sh, rows0 = 0, cache.total
         while sel.pa + sel.oa < t_part:
+            # shards per caption join: 2 at first, then as many as the remaining rows need (at the rows per
+            # shard seen so far), at most src.group, so the last join does not wait for shards it will not use
+            want = min(src.group, 2)
+            if done_sh and src.group > 1:
+                per = max(1.0, (cache.total - rows0) / done_sh)
+                want = max(1, min(src.group, math.ceil((t_part - cache.total) / per)))
             group = []
-            while len(group) < src.group:
+            while len(group) < want:
                 x = q.get()
                 if x is None: break
                 group.append(x)
@@ -1396,7 +1406,7 @@ def run_source(name, a):
                     except Exception as ex:
                         _log(f"[{sub}] !! shard {rel}: {type(ex).__name__}: {str(ex)[:200]}"); bump("shard_error")
                         enc.flush(); sel.p, sel.o = sel.pa, sel.oa     # whatever was in flight is lost
-                src.release(payload)
+                src.release(payload); done_sh += 1
                 if sel.pa + sel.oa >= t_part:
                     checkpoint(j, prog["pos"]); break         # target reached inside this shard
                 checkpoint(j + 1, 0)

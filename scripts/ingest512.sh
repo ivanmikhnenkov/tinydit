@@ -43,14 +43,14 @@ if [[ " $SOURCES " == *" pexels "* ]]; then
 fi
 
 lane() {
-  local i=$1 s tgt extra
+  local i=$1 s tgt extra rc
   for s in $SOURCES; do
     tgt=$(awk -v t="${T[$s]}" -v k="$SCALE" 'BEGIN { printf "%d", t * k + 0.5 }')
     extra=(); [ "$s" = pexels ] && extra=(--shards-dir "$SHARDS/pexels")
     echo "$(date -u +%H:%M:%S) lane $i: $s target $tgt" >> "$CACHE/logs/lanes.log"
     "$PY" -m tinydit.ingest "$s" --res 512 --cache "$CACHE" --part "$i/$NGPU" --device "cuda:$i" --target "$tgt" \
       --workers "$WORKERS" --batch "$BATCH" --ae-dtype "$AE_DTYPE" --prefetch "$PREFETCH" --models "$MODELS" --aux "$AUX" "${extra[@]}" \
-      >> "$CACHE/logs/${s}_p$i.log" 2>&1 || { echo "$(date -u +%H:%M:%S) lane $i: $s stopped (exit $?)" >> "$CACHE/logs/lanes.log"; return 1; }
+      >> "$CACHE/logs/${s}_p$i.log" 2>&1 || { rc=$?; echo "$(date -u +%H:%M:%S) lane $i: $s stopped (exit $rc)" >> "$CACHE/logs/lanes.log"; return 1; }
   done
 }
 
