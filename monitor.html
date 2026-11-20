@@ -943,8 +943,8 @@ function runKeyLine() {
 }
 function renderTop() {
   $('#runs').replaceChildren(...(RUNS.length ? RUNS.map(r => h('span', {class: 'lk'}, AB ? key({color: 'ink2', dash: r.idx === 1}) : null, AB ? h('span', {class: 'runtag'}, r.tag) : null, h('b', {}, r.name))) : [h('span', {}, 'no run selected')]));
-  const worst = RUNS.map(fresh).sort((a, b) => LV[b.lvl] - LV[a.lvl])[0];
-  if (worst) $('#fresh').replaceChildren(h('span', {class: 'dot ' + worst.lvl}), h('span', {}, worst.short));
+  // one status per run: a finished baseline next to a live run must not read as "stopped"
+  $('#fresh').replaceChildren(...RUNS.flatMap(r => { const f = fresh(r); return [h('span', {class: 'dot ' + f.lvl}), h('span', {style: AB ? 'margin-right:8px' : ''}, (AB ? r.tag + ' ' : '') + f.short)]; }));
 }
 const LV = {ok: 0, note: 1, na: 1, warn: 2, serious: 3, crit: 4};
 const LVNAME = {ok: 'OK', note: 'Note', na: 'Not checked', warn: 'Warning', serious: 'Serious', crit: 'Critical'};
