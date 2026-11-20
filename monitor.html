@@ -1,0 +1,1714 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyDiT run monitor</title>
+<!--
+Live monitor of a multi-GPU training run. One static file, no external assets.
+Serve the runs directory and open it with the run name:
+    python scripts/serve_runs.py            # serves out/runs/ and this page, with Range support (only new bytes)
+    python -m http.server -d out/runs 8000  # also works (copy this file into out/runs/); it re-downloads whole files
+    http://HOST:8000/monitor.html?run=NAME          one run
+    http://HOST:8000/monitor.html?run=A,B           two runs overlaid (A solid, B dashed)
+Optional: &poll=5 (seconds), &theme=light|dark.
+Reads NAME/meta.json, metrics.jsonl, gpu.jsonl, scores.jsonl, film/index.json (notes/CONTRACTS.md, "512 px runs").
+-->
+<style>
+:root{
+  color-scheme:light;
+  --page:#f9f9f7;--surf:#fcfcfb;--surf2:#f0efec;--ink:#0b0b0b;--ink2:#52514e;--mute:#898781;
+  --grid:#e1e0d9;--axis:#c3c2b7;--ring:rgba(11,11,11,.10);--wash:rgba(11,11,11,.04);
+  --s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100;--s5:#e87ba4;--s6:#008300;--s7:#6250d6;--s8:#e34948;
+  --good:#0ca30c;--warn:#fab219;--serious:#ec835a;--crit:#d03b3b;--note:#898781;
+  --mid:#f0efec;--neg:#2a78d6;--pos:#e34948;--seqlo:#e3eefc;--seqhi:#104281;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){
+  color-scheme:dark;
+  --page:#0d0d0d;--surf:#1a1a19;--surf2:#242422;--ink:#f0efec;--ink2:#c3c2b7;--mute:#898781;
+  --grid:#2c2c2a;--axis:#383835;--ring:rgba(255,255,255,.10);--wash:rgba(255,255,255,.05);
+  --s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181;--s6:#0ca30c;--s7:#9085e9;--s8:#e66767;
+  --mid:#383835;--neg:#3987e5;--pos:#e66767;--seqlo:#1f2733;--seqhi:#9ec5f4;
+}}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --page:#0d0d0d;--surf:#1a1a19;--surf2:#242422;--ink:#f0efec;--ink2:#c3c2b7;--mute:#898781;
+  --grid:#2c2c2a;--axis:#383835;--ring:rgba(255,255,255,.10);--wash:rgba(255,255,255,.05);
+  --s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181;--s6:#0ca30c;--s7:#9085e9;--s8:#e66767;
+  --mid:#383835;--neg:#3987e5;--pos:#e66767;--seqlo:#1f2733;--seqhi:#9ec5f4;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit}
+button,select{font:inherit;font-size:12.5px;color:var(--ink);background:var(--surf);border:1px solid var(--ring);border-radius:6px;padding:4px 9px;cursor:pointer}
+button:hover,select:hover{background:var(--wash)}
+button:focus-visible,select:focus-visible,canvas:focus-visible,.cell:focus-visible{outline:2px solid var(--s1);outline-offset:1px}
+button.on{background:var(--ink);color:var(--surf);border-color:var(--ink)}
+.wrap{max-width:1500px;margin:0 auto;padding:0 16px}
+.num{font-variant-numeric:tabular-nums}
+/* top bar */
+.top{position:sticky;top:0;z-index:30;background:var(--page);border-bottom:1px solid var(--ring)}
+.topin{display:flex;align-items:center;gap:10px;min-height:46px;flex-wrap:wrap;padding:6px 0}
+.brand{font-weight:650;letter-spacing:-.01em;white-space:nowrap}
+.runs{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--ink2);min-width:0}
+.runs b{color:var(--ink);font-weight:600;word-break:break-all}
+.grow{flex:1}
+.fresh{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink2);white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--note);flex:none;box-shadow:0 0 0 2px var(--surf)}
+.dot.ok{background:var(--good)}.dot.warn{background:var(--warn)}.dot.serious{background:var(--serious)}.dot.crit{background:var(--crit)}
+nav.secs{display:flex;gap:6px;overflow-x:auto;padding:0 0 8px;scrollbar-width:none}
+nav.secs a{font-size:12px;color:var(--ink2);text-decoration:none;border:1px solid var(--ring);border-radius:99px;padding:2px 10px;white-space:nowrap;background:var(--surf)}
+nav.secs a:hover{color:var(--ink)}
+/* attention */
+.attn{margin:14px 0 10px;background:var(--surf);border:1px solid var(--ring);border-radius:10px;padding:12px 14px}
+.attn h2{margin:0 0 6px;font-size:15px;font-weight:650}
+.al{display:grid;grid-template-columns:22px 1fr;gap:2px 8px;padding:6px 0;border-top:1px solid var(--grid)}
+.al:first-of-type{border-top:0}
+.al .t{font-weight:600}
+.al .d{grid-column:2;color:var(--ink2);font-size:13px}
+.al .d a{color:var(--ink2)}
+.badge{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;flex:none;margin-top:1px}
+.badge.ok{background:var(--good)}.badge.note{background:var(--note)}.badge.warn{background:var(--warn);color:#0b0b0b}.badge.serious{background:var(--serious);color:#0b0b0b}.badge.crit{background:var(--crit)}
+.okline{font-size:12.5px;color:var(--ink2);margin-top:6px}
+.runtag{display:inline-block;font-size:11px;font-weight:600;border:1px solid var(--ring);border-radius:4px;padding:0 5px;margin-right:6px;color:var(--ink2)}
+/* KPI tiles */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:8px;margin-bottom:8px}
+.kpi{background:var(--surf);border:1px solid var(--ring);border-radius:10px;padding:9px 12px}
+.kpi .l{font-size:12px;color:var(--ink2)}
+.kpi .v{font-size:20px;font-weight:600;line-height:1.25;margin-top:1px;white-space:nowrap}
+.kpi .s{font-size:12px;color:var(--ink2);margin-top:1px}
+.kpi .bar{height:6px;border-radius:3px;background:var(--surf2);margin-top:6px;overflow:hidden}
+.kpi .bar i{display:block;height:100%;background:var(--s1);border-radius:3px}
+.kpirow{margin-bottom:6px}
+.kpirow>.rl{font-size:12px;color:var(--ink2);margin:6px 0 4px}
+details.cfg{background:var(--surf);border:1px solid var(--ring);border-radius:10px;padding:8px 12px;margin-bottom:6px}
+details.cfg summary{cursor:pointer;font-size:13px;color:var(--ink2)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.chip{font-size:12px;border:1px solid var(--ring);border-radius:6px;padding:1px 7px;color:var(--ink2);background:var(--surf)}
+.chip b{color:var(--ink);font-weight:600}
+table.kv{border-collapse:collapse;font-size:12.5px;margin-top:8px;width:100%}
+table.kv td,table.kv th{border-top:1px solid var(--grid);padding:3px 8px 3px 0;text-align:left;vertical-align:top;word-break:break-word}
+table.kv th{color:var(--ink2);font-weight:500}
+/* sections */
+section.s{margin:26px 0 8px;scroll-margin-top:96px}
+section.s>h2{font-size:18px;margin:0 0 2px;font-weight:650;letter-spacing:-.01em}
+section.s>.lead{color:var(--ink2);margin:0 0 10px;font-size:13.5px;max-width:900px}
+h3.sub{font-size:14px;font-weight:600;margin:16px 0 6px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;font-size:12.5px;color:var(--ink2)}
+.seg{display:inline-flex;border:1px solid var(--ring);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-left:1px solid var(--ring)}
+.seg button:first-child{border-left:0}
+.runkey{display:inline-flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}
+.grid.small{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px}
+.grid.small.fit{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.card{background:var(--surf);border:1px solid var(--ring);border-radius:10px;padding:10px 12px 8px;min-width:0;position:relative}
+.card.wide{grid-column:1/-1}
+.ch{display:flex;align-items:baseline;gap:8px}
+.ct{font-weight:600;font-size:13.5px}
+.cv{margin-left:auto;font-size:13px;color:var(--ink);white-space:nowrap}
+.tbtn{font-size:11px;padding:1px 6px;color:var(--ink2);margin-left:6px}
+.cap{color:var(--ink2);font-size:12.5px;margin:1px 0 4px}
+.card.mini .cap{display:none}
+.lg{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px;color:var(--ink2);margin-bottom:3px;min-height:4px}
+.lk{display:inline-flex;align-items:center;gap:5px}
+.lk svg{flex:none}
+.cb{position:relative}
+.cb canvas{display:block;width:100%}
+.cb canvas.ov{position:absolute;left:0;top:0;pointer-events:none}
+.empty{color:var(--mute);font-size:12.5px;padding:8px 0}
+.empty:empty{display:none}
+.tw{overflow-x:auto}
+table.dt{border-collapse:collapse;font-size:12px;width:100%}
+table.dt th,table.dt td{padding:2px 8px 2px 0;text-align:right;border-top:1px solid var(--grid);white-space:nowrap;font-variant-numeric:tabular-nums}
+table.dt th{color:var(--ink2);font-weight:500}
+table.dt td:first-child,table.dt th:first-child{text-align:left}
+.hl{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mute);margin-top:2px}
+.scale{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink2);margin-top:6px;flex-wrap:wrap}
+.scale .gr{height:10px;width:160px;border-radius:2px}
+/* bars (step time, data shares) */
+.bars{display:grid;grid-template-columns:auto 1fr auto;gap:6px 8px;align-items:center;font-size:12.5px}
+.bars .bl{color:var(--ink2);white-space:nowrap}
+.bars .bv{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
+.track{position:relative;height:14px}
+.stack{display:flex;height:14px;gap:2px}
+.stack i{display:block;height:100%;min-width:0}
+.stack i:first-child{border-radius:0}
+.stack i:last-child{border-radius:0 4px 4px 0}
+.share{position:absolute;left:0;top:2px;height:10px;background:var(--s1);border-radius:0 4px 4px 0}
+.tick{position:absolute;top:-2px;width:2px;height:18px;background:var(--ink);border-radius:1px}
+.bars .flag{color:var(--ink);font-weight:600}
+/* filmstrip */
+.film{overflow-x:auto;border-top:1px solid var(--grid);margin-top:6px}
+.fg{display:grid;gap:4px;padding-top:6px;width:max-content}
+.fh{font-size:11.5px;color:var(--ink2);text-align:center;white-space:nowrap;position:sticky;top:0}
+.fp{position:sticky;left:0;z-index:2;background:var(--surf);font-size:12px;color:var(--ink2);padding-right:6px;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
+.fp b{color:var(--ink);font-weight:600;font-size:11.5px}
+.fp span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.cell{display:block;border:0;padding:0;background:var(--surf2);border-radius:4px;overflow:hidden;cursor:zoom-in;position:relative}
+.cell img{display:block;height:100%;width:100%;object-fit:contain}
+.cell .ab{position:absolute;left:2px;top:2px;font-size:10px;line-height:1;padding:2px 3px;border-radius:3px;background:rgba(0,0,0,.55);color:#fff}
+.cell.miss{display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--mute);cursor:default}
+.pair{display:flex;gap:2px}
+.stepchips{display:flex;gap:4px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:thin}
+.stepchips button{font-size:11.5px;padding:1px 7px;white-space:nowrap}
+dialog{border:1px solid var(--ring);border-radius:12px;background:var(--surf);color:var(--ink);padding:14px;max-width:min(1200px,96vw);width:96vw;max-height:94vh}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.lb{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lb figure{margin:0;min-width:0}
+.lb img{width:100%;height:auto;max-height:64vh;object-fit:contain;background:var(--surf2);border-radius:6px;display:block}
+.lb figcaption{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:12.5px;color:var(--ink2)}
+.lbh{display:flex;gap:8px;align-items:flex-start;margin-bottom:10px}
+.lbh p{margin:2px 0 0;font-size:14px}
+.lbh .m{font-size:12px;color:var(--ink2)}
+/* tooltip */
+#tip{position:fixed;z-index:50;pointer-events:none;background:var(--surf);color:var(--ink);border:1px solid var(--ring);box-shadow:0 4px 16px rgba(0,0,0,.18);border-radius:8px;padding:7px 9px;font-size:12px;display:none;max-width:280px}
+#tip .th{color:var(--ink2);margin-bottom:3px}
+#tip .tr{display:flex;align-items:center;gap:6px;white-space:nowrap}
+#tip .tr b{font-weight:600;font-variant-numeric:tabular-nums}
+#tip .tr span{color:var(--ink2);overflow:hidden;text-overflow:ellipsis}
+/* legend of symptoms */
+dl.sym{display:grid;grid-template-columns:minmax(200px,1fr) 2fr;gap:0;margin:0;background:var(--surf);border:1px solid var(--ring);border-radius:10px;overflow:hidden}
+dl.sym dt,dl.sym dd{margin:0;padding:8px 12px;border-top:1px solid var(--grid)}
+dl.sym dt{font-weight:600}
+dl.sym dd{color:var(--ink2)}
+dl.sym dt:first-of-type,dl.sym dt:first-of-type+dd{border-top:0}
+footer{color:var(--mute);font-size:12px;margin:24px 0 40px}
+footer code{font-size:11.5px}
+.picker a{display:block;padding:6px 0}
+@media (max-width:700px){
+  .wrap{padding:0 12px}
+  .grid{grid-template-columns:1fr}
+  .grid.small,.grid.small.fit{grid-template-columns:1fr 1fr}
+  .brand{display:none}
+  .kpis{grid-template-columns:1fr 1fr}
+  .kpi .v{font-size:17px}
+  dl.sym{grid-template-columns:1fr}
+  dl.sym dd{border-top:0;padding-top:0}
+  .lb{grid-template-columns:1fr}
+  .lb img{max-height:40vh}
+  section.s{scroll-margin-top:120px}
+}
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap">
+  <div class="topin">
+    <span class="brand">TinyDiT monitor</span>
+    <span class="runs" id="runs"></span>
+    <span class="runs" id="pick"></span>
+    <span class="grow"></span>
+    <span class="fresh" id="fresh"><span class="dot"></span><span>loading</span></span>
+    <button type="button" id="theme" title="Colour theme" style="font-size:12px;padding:2px 8px">auto</button>
+  </div>
+  <nav class="secs" aria-label="Sections">
+    <a href="#s1">1 Model</a><a href="#s2">2 Optimisation</a><a href="#s3">3 Box</a><a href="#s4">4 Data</a><a href="#s5">5 Symptoms</a>
+  </nav>
+</div></div>
+<main class="wrap">
+  <div class="attn" id="attn"><h2>Checking…</h2></div>
+  <div id="kpis"></div>
+  <div id="cfg"></div>
+
+  <section class="s" id="s1">
+    <h2>1 · Is the model getting better?</h2>
+    <p class="lead">The same prompts with the same seeds, sampled with the EMA weights as training goes on: each row is one image evolving from step 0 (before the first update). Below it, the scored snapshots.</p>
+    <div class="card wide" id="filmcard">
+      <div class="ch"><div class="ct">Filmstrip</div><div class="cv" id="filmv"></div></div>
+      <div class="cap">Click an image to enlarge it and compare two steps.</div>
+      <div class="filters" id="filmf"></div>
+      <div class="stepchips" id="filmsteps"></div>
+      <div class="film" id="film"></div>
+      <div class="empty" id="filmempty"></div>
+    </div>
+    <h3 class="sub">Scored snapshots, against images seen</h3>
+    <div class="grid small fit" id="scores"></div>
+    <h3 class="sub" id="pplh">People only: scored on the prompts that show people</h3>
+    <div class="grid small fit" id="scoresppl"></div>
+  </section>
+
+  <section class="s" id="s2">
+    <h2>2 · Is the optimisation healthy?</h2>
+    <p class="lead">Validation first: it is the most trustworthy curve here, because it is measured on fixed held-out rows with fixed noise and fixed timesteps, so a change between two points is the model's and not the batch's. The training loss below it moves with whichever timesteps a batch happened to draw.</p>
+    <div class="filters" id="valf"></div>
+    <div class="grid" id="val"></div>
+    <h3 class="sub">Training</h3>
+    <div class="grid" id="train"></div>
+    <h3 class="sub">Per parameter group</h3>
+    <p class="lead" style="margin-top:-2px">Each small chart is one group; charts in a row share their scale. Update/weight is how far one optimizer step moves the weights, relative to their size; distance is how far the weights have moved from where this run started.</p>
+    <div id="health"></div>
+  </section>
+
+  <section class="s" id="s3">
+    <h2>3 · Is the box running efficiently?</h2>
+    <p class="lead">Throughput and where each rank's step time goes, then every GPU and the host. All ranks meet at the gradient sync on every step, so a step takes as long as the slowest rank needs.</p>
+    <div class="grid" id="speed"></div>
+    <h3 class="sub">GPUs, one row per card</h3>
+    <div class="filters" id="gpuf"></div>
+    <div class="grid" id="gpus"></div>
+    <h3 class="sub">Host</h3>
+    <div class="grid small fit" id="host"></div>
+  </section>
+
+  <section class="s" id="s4">
+    <h2>4 · Is the data what was configured?</h2>
+    <p class="lead">What rank 0's batches were made of, against the shares the run was configured with. One log window holds only a few hundred rows, so single windows scatter by a few points; the bars average many windows.</p>
+    <div class="filters" id="dataf"></div>
+    <div class="grid" id="data"></div>
+  </section>
+
+  <section class="s" id="s5">
+    <h2>5 · What a symptom means</h2>
+    <dl class="sym" id="sym"></dl>
+  </section>
+  <footer id="foot"></footer>
+</main>
+<div id="tip" role="status"></div>
+<dialog id="lb" aria-label="Enlarged image"></dialog>
+
+<script>
+'use strict';
+// ======================================================================================================
+// settings
+const Q = new URLSearchParams(location.search);
+// Published with its run files (no query string, no server): the runs come from the hash (#run-A or #run-A-vs-B), else
+// from window.MONITOR_RUNS; window.MONITOR_LIST = [{name, label}] adds a picker; window.MONITOR_STATIC reads each file once.
+const PUB = Array.isArray(window.MONITOR_LIST) ? window.MONITOR_LIST : null;
+const STATIC = Q.has('static') || !!window.MONITOR_STATIC;
+function hashRuns() { const m = /^#run-(.+)$/.exec(decodeURIComponent(location.hash)); return m ? m[1].split('-vs-').join(',') : ''; }
+function storedRuns() { try { return PUB ? sessionStorage.getItem('monitor-runs') || '' : ''; } catch (e) { return ''; } }
+const RUN_NAMES = (Q.get('run') || hashRuns() || storedRuns() || window.MONITOR_RUNS || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 2);
+window.addEventListener('hashchange', () => { const r = hashRuns(); if (r && r !== RUN_NAMES.join(',')) location.reload(); });
+const POLL = Math.max(2, +Q.get('poll') || 5) * 1000;
+const AB = RUN_NAMES.length === 2;
+const GPU_BIN = 5;                 // seconds per stored GPU sample (gpu.jsonl has ~1 line per GPU per second)
+const PHASE_ORDER = ['wait', 'data', 'text', 'fwd_bwd', 'fwd', 'bwd', 'opt'];
+const PHASE_NAME = {wait: 'waiting for data', data: 'waiting for data', text: 'text encoder', fwd_bwd: 'forward + backward + sync',
+  fwd: 'forward', bwd: 'backward + sync', opt: 'optimizer + EMA'};
+const GROUP_ORDER = ['patchify', 'self_attn', 'cross_attn', 'mlp', 'mod', 'tokens', 'out'];
+const SCORE_NAME = {fid: 'FID', fd_dino: 'FD-DINOv2', fid_ppl: 'FID', fd_dino_ppl: 'FD-DINOv2', clip: 'CLIP score',
+  pickscore: 'PickScore', hps: 'HPS', obj_acc: 'Object accuracy', person_rate: 'Person detected'};
+const LOWER_BETTER = k => /^(fid|fd_|kid)/.test(k);
+const HIGHER_BETTER = k => /^(clip|pickscore|hps|obj_acc|person_rate|aesthetic|image_reward)/.test(k);
+const CLIP_AT = 1.0;               // the trainer clips the gradient norm at 1.0 (not in meta.json)
+
+// ======================================================================================================
+// small helpers
+const $ = (s, el = document) => el.querySelector(s);
+for (const fn of ['replaceChildren', 'append', 'prepend']) {     // skip null / false children instead of printing "null"
+  const orig = Element.prototype[fn];
+  Element.prototype[fn] = function (...k) { return orig.apply(this, k.flat().filter(x => x != null && x !== false)); };
+}
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) {
+    const v = attrs[k]; if (v == null || v === false) continue;
+    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k === 'style') e.style.cssText = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+const fin = v => typeof v === 'number' && isFinite(v);
+const num = v => (v == null || v === '' ? NaN : +v);
+function fmtInt(n) { return fin(n) ? Math.round(n).toLocaleString('en-US') : '–'; }
+function fmtK(n) {
+  if (!fin(n)) return '–'; const a = Math.abs(n);
+  const t = (v, d) => (+v.toFixed(d)).toString();
+  if (a >= 1e9) return t(n / 1e9, a >= 1e10 ? 1 : 2) + 'B';
+  if (a >= 1e6) return t(n / 1e6, a >= 1e7 ? 1 : 2) + 'M';
+  if (a >= 1e3) return t(n / 1e3, a >= 1e4 ? 0 : 1) + 'k';
+  return t(n, a >= 100 ? 0 : a >= 10 ? 1 : 2);
+}
+function fmtNum(v, p = 3) {
+  if (!fin(v)) return '–'; const a = Math.abs(v);
+  if (a !== 0 && (a < 1e-3 || a >= 1e6)) return v.toExponential(1).replace('e+', 'e');
+  if (a >= 1000) return fmtInt(v);
+  return (+v.toPrecision(p)).toString();
+}
+const pct = (v, d = 0) => fin(v) ? (v * 100).toFixed(d) + '%' : '–';
+function fmtDur(s) {
+  if (!fin(s)) return '–'; s = Math.max(0, s);
+  if (s < 90) return Math.round(s) + ' s';
+  if (s < 3600) return Math.round(s / 60) + ' min';
+  const hh = Math.floor(s / 3600), mm = Math.round((s % 3600) / 60);
+  return mm === 60 ? (hh + 1) + ' h' : hh + ' h ' + String(mm).padStart(2, '0') + ' min';
+}
+function fmtClock(sec) { const d = new Date(sec * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function fmtClockS(sec) { return fmtClock(sec) + ':' + String(new Date(sec * 1000).getSeconds()).padStart(2, '0'); }
+function fmtRel(sec) { const m = Math.round(sec / 60); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); }
+function median(a) { const b = a.filter(fin).sort((x, y) => x - y); if (!b.length) return NaN; const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
+function quantile(sorted, q) { if (!sorted.length) return NaN; const i = Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1)))); return sorted[i]; }
+function mean(a) { let s = 0, n = 0; for (const v of a) if (fin(v)) { s += v; n++; } return n ? s / n : NaN; }
+function smooth(y, span) {      // trailing EMA with bias correction; NaN-tolerant
+  const a = 2 / (span + 1); let m = 0, w = 0; const o = new Array(y.length);
+  for (let i = 0; i < y.length; i++) { const v = y[i]; if (fin(v)) { m = (1 - a) * m + a * v; w = (1 - a) * w + a; } o[i] = w > 0 ? m / w : NaN; }
+  return o;
+}
+function lowerBound(xs, v) { let lo = 0, hi = xs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (xs[m] < v) lo = m + 1; else hi = m; } return lo; }
+function nearestIdx(xs, ys, v) {
+  if (!xs.length) return -1; let i = lowerBound(xs, v);
+  if (i >= xs.length) i = xs.length - 1; if (i > 0 && Math.abs(xs[i - 1] - v) < Math.abs(xs[i] - v)) i--;
+  for (let d = 0; d < 40; d++) { if (fin(ys[i + d])) return i + d; if (fin(ys[i - d])) return i - d; }
+  return -1;
+}
+
+// ======================================================================================================
+// theme and colours
+const THEME_KEY = 'tinydit-monitor-theme';
+let themePref = Q.get('theme') || (() => { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } })() || 'auto';
+function applyTheme() {
+  if (themePref === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = themePref;
+  $('#theme').textContent = themePref; $('#theme').title = 'Colour theme: ' + themePref + ' (click to change)';
+  readPalette(); repaintAll();
+}
+$('#theme').onclick = () => {
+  themePref = {auto: 'light', light: 'dark', dark: 'auto'}[themePref] || 'auto';
+  try { localStorage.setItem(THEME_KEY, themePref); } catch (e) {}
+  applyTheme();
+};
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readPalette(); repaintAll(); });
+let PAL = {};
+function readPalette() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ['page', 'surf', 'surf2', 'ink', 'ink2', 'mute', 'grid', 'axis', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8',
+    'good', 'warn', 'serious', 'crit', 'note', 'mid', 'neg', 'pos', 'seqlo', 'seqhi']) PAL[k] = cs.getPropertyValue('--' + k).trim();
+  DIV_LUT = null; SEQ_LUT = null;
+}
+const col = c => PAL[c] || c;
+// OKLab interpolation for the heatmap ramps
+function hex2rgb(x) { x = x.replace('#', ''); return [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16) / 255); }
+const lin = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+const gam = c => c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+function toLab(hx) {
+  const [r, g, b] = hex2rgb(hx).map(lin);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+    s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+function fromLab([L, A, B]) {
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+  return '#' + rgb.map(c => Math.round(Math.max(0, Math.min(1, gam(c))) * 255).toString(16).padStart(2, '0')).join('');
+}
+function ramp(a, b, n) { const A = toLab(a), B = toLab(b); return Array.from({length: n}, (_, i) => fromLab(A.map((v, k) => v + (B[k] - v) * i / (n - 1)))); }
+let DIV_LUT = null, SEQ_LUT = null;
+function divColor(v, M) {     // v < 0: better than the reference (blue), v > 0: worse (red)
+  if (!DIV_LUT) DIV_LUT = {neg: ramp(PAL.mid, PAL.neg, 33), pos: ramp(PAL.mid, PAL.pos, 33)};
+  if (!fin(v)) return null; const k = Math.min(32, Math.round(Math.abs(v) / M * 32));
+  return v < 0 ? DIV_LUT.neg[k] : DIV_LUT.pos[k];
+}
+function seqColor(v, M) { if (!SEQ_LUT) SEQ_LUT = ramp(PAL.seqlo, PAL.seqhi, 33); if (!fin(v)) return null; return SEQ_LUT[Math.min(32, Math.max(0, Math.round(v / M * 32)))]; }
+
+// ======================================================================================================
+// incremental file reading: only the new bytes when the server honours Range, else the whole file
+class Tail {
+  constructor(url) { Object.assign(this, {url, off: 0, range: STATIC ? false : undefined, missing: null, lastMod: 0, srvDate: 0, size: 0, err: '', dur: 0, next: 0, okAt: 0, polledAt: 0}); }
+  async poll() {
+    const hdr = {}; if (this.range !== false) hdr.Range = `bytes=${this.off}-`;
+    const t0 = performance.now(); let r;
+    try { r = await fetch(this.url, {cache: 'no-store', headers: hdr}); }
+    catch (e) { this.err = 'unreachable'; throw e; }
+    this.dur = performance.now() - t0; this.polledAt = Date.now();
+    this.srvDate = Date.parse(r.headers.get('Date')) || 0;
+    const lm = Date.parse(r.headers.get('Last-Modified')); if (lm) this.lastMod = lm;
+    if (r.status === 404) { this.missing = true; this.err = ''; this.okAt = Date.now(); return null; }
+    if (r.status === 416) {
+      this.missing = false; this.okAt = Date.now(); this.err = '';
+      const tot = +((r.headers.get('Content-Range') || '').split('/')[1]);
+      if (fin(tot) && tot < this.off) { this.off = 0; return {lines: [], reset: true}; }
+      return null;
+    }
+    if (!r.ok) { this.err = 'HTTP ' + r.status; throw new Error(this.err); }
+    this.missing = false; this.err = ''; this.okAt = Date.now();
+    const buf = new Uint8Array(await r.arrayBuffer());
+    let chunk, reset = false;
+    if (r.status === 206) {
+      this.range = true;
+      const m = /bytes (\d+)-(\d+)\/(\d+|\*)/.exec(r.headers.get('Content-Range') || '');
+      if (m && m[3] !== '*') this.size = +m[3];
+      if (m && +m[1] !== this.off) { this.off = 0; this.range = undefined; return {lines: [], reset: true}; }
+      chunk = buf;
+    } else {
+      if (hdr.Range) this.range = false;          // the server ignored Range: it sends the whole file every time
+      this.size = buf.length;
+      if (buf.length < this.off) { this.off = 0; reset = true; }   // the file was rewritten
+      chunk = buf.subarray(this.off);
+    }
+    const i = chunk.lastIndexOf(10);                // complete lines only; a half-written last line waits
+    if (i < 0) return {lines: [], reset};
+    const text = new TextDecoder().decode(chunk.subarray(0, i));
+    this.off += i + 1;
+    const lines = [];
+    for (const s of text.split('\n')) { if (!s.trim()) continue; try { const o = JSON.parse(s); if (o && typeof o === 'object') lines.push(o); } catch (e) {} }
+    return {lines, reset};
+  }
+  // without Range the whole file comes every time: poll big files less often (about 1 s of transfer per MB)
+  schedule(base) { const wait = this.range === false ? Math.max(base, this.size / 1e6 * 1000, this.dur * 8) : base; this.next = Date.now() + wait; }
+}
+async function getJSON(url) {
+  const r = await fetch(url, {cache: 'no-store'});
+  if (r.status === 404) return {missing: true};
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const t = await r.text(); try { return {text: t, data: JSON.parse(t)}; } catch (e) { return {text: t, bad: true}; }
+}
+
+// ======================================================================================================
+// one run's data
+class GpuSeries {
+  constructor() { this.t = []; this.v = {}; this.acc = null; this.last = null; }
+  push(o) {      // GPU_BIN-second means of every numeric key, plus the union of throttle reasons
+    const t = +o.t, key = Math.floor(t / GPU_BIN);
+    if (this.acc && key !== this.acc.key) this.flush();
+    if (!this.acc) this.acc = {key, s: {}, c: {}, thr: new Set()};
+    const a = this.acc;
+    for (const k in o) {
+      if (k === 't' || k === 'gpu' || k === 'throttle') continue;
+      const v = num(o[k]); if (fin(v)) { a.s[k] = (a.s[k] || 0) + v; a.c[k] = (a.c[k] || 0) + 1; }
+    }
+    if (typeof o.throttle === 'string') for (const r of o.throttle.split(/[,;| ]+/)) if (r) a.thr.add(r);
+    this.last = o;
+  }
+  flush() {
+    const a = this.acc; if (!a) return; this.acc = null;
+    const n = this.t.length; this.t.push(a.key * GPU_BIN);
+    for (const k of new Set([...Object.keys(this.v), ...Object.keys(a.c)])) {
+      if (k === 'thr') continue;
+      (this.v[k] || (this.v[k] = new Array(n).fill(NaN))).push(a.c[k] ? a.s[k] / a.c[k] : NaN);
+    }
+    (this.v.thr || (this.v.thr = new Array(n).fill(''))).push([...a.thr].join(' '));
+  }
+  view() { if (this.acc) { const a = this.acc; this.flush(); this.acc = null; const out = this.snapshot(); this.pop(); this.acc = a; return out; } return this.snapshot(); }
+  snapshot() { return {t: this.t.slice(), v: Object.fromEntries(Object.entries(this.v).map(([k, a]) => [k, a.slice()]))}; }
+  pop() { this.t.pop(); for (const k in this.v) this.v[k].pop(); }
+}
+class Run {
+  constructor(name, idx) {
+    this.name = name; this.idx = idx; this.tag = AB ? 'AB'[idx] : '';
+    this.dir = name.split('/').map(encodeURIComponent).join('/') + '/';
+    this.meta = null; this.metaText = ''; this.metaErr = '';
+    this.T = []; this.V = []; this.H = []; this.E = []; this.S = [];
+    this.gpus = []; this.host = new GpuSeries(); this.hostLast = null; this.gpuT1 = 0;
+    this.film = null; this.filmText = ''; this.filmErr = '';
+    this.tails = {metrics: new Tail(this.dir + 'metrics.jsonl'), gpu: new Tail(this.dir + 'gpu.jsonl'), scores: new Tail(this.dir + 'scores.jsonl')};
+    this.ver = {m: 0, g: 0, s: 0, f: 0, meta: 0}; this.nextMeta = 0; this.nextFilm = 0;
+  }
+  dash() { return this.idx === 1 ? [6, 4] : null; }
+  async poll(force) {
+    const now = Date.now();
+    if (now >= this.nextMeta || force) {
+      this.nextMeta = now + (this.meta ? 30000 : POLL);
+      try { const r = await getJSON(this.dir + 'meta.json'); this.metaErr = r.missing ? 'missing' : r.bad ? 'unreadable' : '';
+        if (r.data && r.text !== this.metaText) { this.meta = r.data; this.metaText = r.text; this.ver.meta++; } } catch (e) { this.metaErr = 'unreachable'; }
+    }
+    if (now >= this.nextFilm || force) {
+      this.nextFilm = now + 15000;
+      try { const r = await getJSON(this.dir + 'film/index.json'); this.filmErr = r.missing ? 'missing' : r.bad ? 'unreadable' : '';
+        if (r.data && r.text !== this.filmText) { this.film = r.data; this.filmText = r.text; this.ver.f++; } } catch (e) { this.filmErr = 'unreachable'; }
+    }
+    for (const [k, tl] of Object.entries(this.tails)) {
+      if (now < tl.next && !force) continue;
+      try {
+        const r = await tl.poll();
+        if (r) {
+          if (r.reset) this.reset(k);
+          if (r.lines.length || r.reset) { this['add_' + k](r.lines); this.ver[k[0]]++; }
+        }
+      } catch (e) { /* recorded in tl.err */ }
+      tl.schedule(k === 'scores' ? 30000 : POLL);
+    }
+  }
+  reset(k) {
+    if (k === 'metrics') { this.T = []; this.V = []; this.H = []; this.E = []; }
+    if (k === 'gpu') { this.gpus = []; this.host = new GpuSeries(); this.hostLast = null; }
+    if (k === 'scores') this.S = [];
+  }
+  add_metrics(lines) {
+    for (const o of lines) {
+      const s = num(o.step); if (!fin(s)) continue;
+      if (o.event != null) this.E.push(o);
+      if ('loss' in o || 'ips' in o || 'gnorm' in o || 'rank_ms' in o || 'lr' in o || 'data' in o) this.push(this.T, o, s);
+      if (o.val && typeof o.val === 'object') this.push(this.V, o, s);
+      else if ('val_loss' in o) {   // the older single-GPU format: raw weights, flat keys
+        const src = {}; for (const k in o) if (k.startsWith('val_loss_')) src[k.slice(9)] = o[k];
+        this.push(this.V, {step: s, val: {raw: {loss: o.val_loss, src}}}, s);
+      }
+      if (o.health && typeof o.health === 'object') this.push(this.H, o, s);
+    }
+  }
+  push(arr, o, s) {      // a resumed run repeats steps: the newer lines replace everything from that step on
+    while (arr.length && arr[arr.length - 1].step >= s) arr.pop();
+    o.step = s; arr.push(o);
+  }
+  add_gpu(lines) {
+    for (const o of lines) {
+      const t = num(o.t); if (!fin(t)) continue;
+      if (t > this.gpuT1) this.gpuT1 = t;
+      if (o.host && typeof o.host === 'object') { this.host.push({t, ...o.host}); this.hostLast = {t, ...o.host}; continue; }
+      const g = num(o.gpu); if (!fin(g) || g < 0 || g > 63) continue;
+      while (this.gpus.length <= g) this.gpus.push(new GpuSeries());
+      this.gpus[g].push(o);
+    }
+  }
+  add_scores(lines) { for (const o of lines) { const s = num(o.step); if (fin(s)) this.push(this.S, o, s); } }
+  // ---- derived values
+  get last() { return this.T[this.T.length - 1]; }
+  lastWith(k) { for (let i = this.T.length - 1; i >= 0; i--) if (this.T[i][k] != null) return this.T[i]; return null; }
+  get stopped() { const e = this.E[this.E.length - 1]; return e && e.event === 'stop'; }
+  get gbs() { const m = this.meta || {}; return num(m.global_bs) || num(m.world) * num(m.bs) * (num(m.accum) || 1); }
+  get steps() { return num((this.meta || {}).steps) || num(((this.meta || {}).config || {}).steps); }
+  seen(r) { return fin(num(r.seen)) ? num(r.seen) : r.step * this.gbs; }
+  elapsed() {   // seconds of training wall time: `secs` restarts at each resume, so sum the segments
+    let tot = 0, segMax = 0, prev = -Infinity;
+    for (const r of this.T) { const s = num(r.secs); if (!fin(s)) continue; if (s < prev) { tot += segMax; segMax = 0; } segMax = Math.max(segMax, s); prev = s; }
+    return tot + segMax;
+  }
+  rate() {      // steps per second over the last ~100 log lines of the current segment (includes validation and sampling)
+    const T = this.T.filter(r => fin(num(r.secs))); if (T.length < 2) return NaN;
+    let j = T.length - 1; const end = T[j];
+    while (j > 0 && T.length - j < 100 && num(T[j - 1].secs) < num(T[j].secs)) j--;
+    const a = T[j]; const ds = num(end.secs) - num(a.secs);
+    return ds > 0 ? (end.step - a.step) / ds : NaN;
+  }
+  logInterval() {
+    const T = this.T.slice(-30), d = [];
+    for (let i = 1; i < T.length; i++) { const x = num(T[i].secs) - num(T[i - 1].secs); if (x > 0) d.push(x); }
+    return median(d) || 10;
+  }
+  // age of the last metrics line in seconds: server clock (Date - Last-Modified) when available, else started + secs
+  age() {
+    const tl = this.tails.metrics;
+    if (tl.lastMod && tl.srvDate) return (tl.srvDate - tl.lastMod) / 1000 + (Date.now() - tl.polledAt) / 1000;
+    const st = num((this.meta || {}).started), l = this.last;
+    if (fin(st) && l && fin(num(l.secs))) return Date.now() / 1000 - st - num(l.secs);
+    return NaN;
+  }
+  gpuAge() { const tl = this.tails.gpu; if (!this.gpuT1) return NaN; const now = tl.srvDate ? tl.srvDate / 1000 + (Date.now() - tl.polledAt) / 1000 : Date.now() / 1000; return now - this.gpuT1; }
+  gpuView() { return {gpus: this.gpus.map(g => g.view()), host: this.host.view()}; }
+}
+const RUNS = RUN_NAMES.map((n, i) => new Run(n, i));
+
+// ======================================================================================================
+// charts: canvas line charts, heatmaps and per-GPU strips, with a shared tooltip and a table view
+const CARDS = new Map();
+function card(parent, key, title, cap, opt = {}) {
+  let c = CARDS.get(key);
+  if (c) { if (c.el.parentNode !== parent) parent.append(c.el); return c; }
+  const el = h('div', {class: 'card' + (opt.wide ? ' wide' : '') + (opt.mini ? ' mini' : ''), id: 'c-' + key});
+  const val = h('div', {class: 'cv'});
+  const tb = h('button', {type: 'button', class: 'tbtn', title: 'Show the numbers as a table', 'aria-pressed': 'false'}, 'table');
+  const head = h('div', {class: 'ch'}, h('div', {class: 'ct'}, title), val, opt.noTable ? null : tb);
+  const capEl = h('div', {class: 'cap'}, cap || '');
+  const lg = h('div', {class: 'lg'}), body = h('div', {class: 'cb'}), note = h('div', {class: 'empty'});
+  el.append(head, capEl, lg, body, note); parent.append(el);
+  c = {key, el, val, lg, body, note, capEl, spec: null, table: false, opt};
+  body._card = c; CARD_RO.observe(body);
+  tb.onclick = () => { c.table = !c.table; tb.classList.toggle('on', c.table); tb.setAttribute('aria-pressed', c.table); paint(c); };
+  CARDS.set(key, c); return c;
+}
+function setSpec(c, spec, note) { c.spec = spec; c.note.textContent = note || ''; paint(c); }
+function legend(c, items) {   // items: [{name, color, dash, kind:'line'|'rect'}]
+  c.lg.replaceChildren(...items.map(it => h('span', {class: 'lk'}, key(it), it.name)));
+}
+function key(it) {
+  const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
+  s.setAttribute('width', 16); s.setAttribute('height', 10);
+  if (it.kind === 'rect') { const r = document.createElementNS(ns, 'rect'); Object.entries({x: 1, y: 1, width: 14, height: 8, rx: 2, fill: col(it.color)}).forEach(([k, v]) => r.setAttribute(k, v)); s.append(r); }
+  else { const l = document.createElementNS(ns, 'line'); Object.entries({x1: 1, y1: 5, x2: 15, y2: 5, stroke: col(it.color), 'stroke-width': it.w || 2, 'stroke-linecap': 'round', 'stroke-dasharray': it.dash ? '4 3' : '', opacity: it.alpha || 1}).forEach(([k, v]) => l.setAttribute(k, v)); s.append(l); }
+  return s;
+}
+function paint(c) {
+  const sp = c.spec;
+  if (!sp) { c.body.replaceChildren(); return; }
+  if (c.table) { c.body.replaceChildren(tableFor(sp)); c.cv = null; return; }
+  if (sp.type === 'html') { c.body.replaceChildren(sp.node); c.cv = null; return; }
+  if (!c.cv || !c.body.contains(c.cv)) {
+    c.cv = h('canvas', {tabindex: '0', role: 'img', 'aria-label': c.el.querySelector('.ct').textContent});
+    c.ov = h('canvas', {class: 'ov', 'aria-hidden': 'true'});
+    c.body.replaceChildren(c.cv, c.ov);
+    hookHover(c);
+  }
+  c.cv.setAttribute('aria-label', (c.el.querySelector('.ct').textContent) + (sp.aria ? ': ' + sp.aria : ''));
+  ({line: drawLine, heat: drawHeat, strips: drawStrips})[sp.type](c);
+}
+// a card painted before its grid row filled up keeps a canvas of the old width, and a stopped run is never polled again:
+// repaint a card whenever its canvas is shown at another width than it was drawn for
+const CARD_RO = new ResizeObserver(es => { for (const e of es) { const c = e.target._card, cv = c && c.cv;
+  if (cv && c.spec && c.body.contains(cv) && Math.abs((cv.clientWidth || 0) - (cv._w || 0)) > 1) requestAnimationFrame(() => { if (c.spec && c.el.isConnected) paint(c); }); } });
+let lastWidth = 0;
+function repaintAll() { for (const c of CARDS.values()) if (c.spec && c.el.isConnected) paint(c); }
+new ResizeObserver(() => { const w = document.body.clientWidth; if (w !== lastWidth) { lastWidth = w; requestAnimationFrame(repaintAll); } }).observe(document.body);
+
+function setup(cv, H) {
+  const dpr = window.devicePixelRatio || 1, W = Math.max(50, cv.clientWidth || cv.parentNode.clientWidth);
+  cv.style.height = H + 'px'; cv._w = W;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  g.font = '11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle';
+  return {g, W, H};
+}
+function niceStep(span, n) { const s0 = span / Math.max(1, n), mag = 10 ** Math.floor(Math.log10(s0)), e = s0 / mag; return mag * (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1); }
+function linTicks(lo, hi, n) { const st = niceStep(hi - lo, n), out = []; for (let v = Math.ceil(lo / st - 1e-9) * st; v <= hi + st * 1e-9; v += st) out.push(+v.toPrecision(12)); return out; }
+function logTicks(lo, hi) {
+  const out = [], a = Math.floor(Math.log10(lo)), b = Math.ceil(Math.log10(hi)), mult = b - a <= 2 ? [1, 2, 5] : [1];
+  for (let e = a; e <= b; e++) for (const m of mult) { const v = m * 10 ** e; if (v >= lo * 0.999 && v <= hi * 1.001) out.push(v); }
+  return out;
+}
+function timeTicks(lo, hi, n, rel) {
+  const steps = [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+  const want = (hi - lo) / Math.max(1, n); const st = steps.find(s => s >= want) || 86400;
+  const off = rel ? 0 : new Date(lo * 1000).getTimezoneOffset() * -60;  // align to local clock marks
+  const out = []; for (let v = Math.ceil((lo + off) / st) * st - off; v <= hi; v += st) out.push(v); return out;
+}
+function xFormatter(kind) {
+  if (kind === 'time') return fmtClock;
+  if (kind === 'rel') return fmtRel;
+  return fmtK;
+}
+function xTipFormatter(kind) {
+  if (kind === 'time') return v => fmtClockS(v);
+  if (kind === 'rel') return v => fmtRel(v) + ' h:min since start';
+  if (kind === 'seen') return v => fmtK(v) + ' images';
+  return v => 'step ' + fmtInt(v);
+}
+function xDomain(sp) {
+  let x0 = sp.xmin, x1 = sp.xmax;
+  if (!fin(x0) || !fin(x1)) {
+    let a = Infinity, b = -Infinity;
+    for (const s of sp.series || []) for (let i = 0; i < s.x.length; i++) if (fin(s.y[i])) { if (s.x[i] < a) a = s.x[i]; if (s.x[i] > b) b = s.x[i]; }
+    for (const r of sp.rows || []) for (const s of r.series || []) if (s.x.length) { a = Math.min(a, s.x[0]); b = Math.max(b, s.x[s.x.length - 1]); }
+    if (!fin(x0)) x0 = a; if (!fin(x1)) x1 = b;
+  }
+  if (!fin(x0) || !fin(x1)) return null;
+  if (x1 <= x0) { x1 = x0 + 1; }
+  return [x0, x1];
+}
+// pixel-column reduction (first, min, max, last per column): draws 100k points with the look of all of them
+function reduce(xs, ys, X, Y, x0, x1, gap) {
+  const out = []; let col = null, f, l, mn, mx, prevX = null;
+  const flush = () => { if (col === null) return; const pts = [f, mn, mx, l].sort((a, b) => a[2] - b[2]); let li = -1; for (const p of pts) { if (p[2] !== li) out.push(p); li = p[2]; } col = null; };
+  const lo = lowerBound(xs, x0), start = Math.max(0, lo - 1);
+  for (let i = start; i < xs.length; i++) {
+    const xv = xs[i], yv = ys[i];
+    if (xv > x1 && i > start) { if (fin(yv)) { flush(); out.push([X(xv), Y(yv), i]); } break; }
+    if (!fin(yv) || !fin(Y(yv))) { flush(); if (out.length && out[out.length - 1]) out.push(null); prevX = null; continue; }
+    if (gap && prevX !== null && xv - prevX > gap) { flush(); out.push(null); }
+    prevX = xv;
+    const px = X(xv), py = Y(yv), c = Math.round(px), p = [px, py, i];
+    if (c !== col) { flush(); col = c; f = l = mn = mx = p; }
+    else { l = p; if (py < mn[1]) mn = p; if (py > mx[1]) mx = p; }
+  }
+  flush(); return out;
+}
+function strokePath(g, pts) {
+  g.beginPath(); let pen = false;
+  for (const p of pts) { if (!p) { pen = false; continue; } if (pen) g.lineTo(p[0], p[1]); else { g.moveTo(p[0], p[1]); pen = true; } }
+  g.stroke();
+}
+function drawLine(c) {
+  const sp = c.spec, H = sp.h || 170, {g, W} = setup(c.cv, H);
+  const ov = c.ov; ov.style.height = H + 'px'; ov.width = c.cv.width; ov.height = c.cv.height;
+  const xd = xDomain(sp); if (!xd) return; const [x0, x1] = xd;
+  // y domain over the visible points
+  let y0 = Infinity, y1 = -Infinity;      // robust charts ignore each series' extreme 1%, except series marked exact
+  for (const s of sp.series) {
+    if (s.noScale) continue; const v = [];
+    for (let i = Math.max(0, lowerBound(s.x, x0)); i < s.x.length && s.x[i] <= x1; i++) if (fin(s.y[i]) && (!sp.ylog || s.y[i] > 0)) v.push(s.y[i]);
+    if (!v.length) continue; v.sort((a, b) => a - b);
+    const rb = sp.robust && !s.exact;
+    y0 = Math.min(y0, rb ? quantile(v, 0.01) : v[0]); y1 = Math.max(y1, rb ? quantile(v, 0.99) : v[v.length - 1]);
+  }
+  for (const r of sp.refs || []) if (fin(r.y) && !r.noScale && fin(y0)) { y0 = Math.min(y0, r.y); y1 = Math.max(y1, r.y); }
+  if (!fin(y0)) { g.fillStyle = col('mute'); g.textAlign = 'left'; g.fillText('no points in view yet', 8, H / 2); c.geo = null; return; }
+  if (fin(sp.ymin)) y0 = sp.ymin; if (fin(sp.ymax)) y1 = Math.max(sp.ymax, sp.ymaxSoft ? y1 : sp.ymax);
+  if (sp.zero && !sp.ylog) { y0 = Math.min(0, y0); y1 = Math.max(0, y1); }
+  let yt;
+  if (sp.ylog) {
+    y0 = Math.max(y0, 1e-12); y1 = Math.max(y1, y0 * 1.01);
+    const l0 = Math.log10(y0), l1 = Math.log10(y1), pad = (l1 - l0) * 0.06 || 0.1;
+    y0 = 10 ** (l0 - pad); y1 = 10 ** (l1 + pad); yt = logTicks(y0, y1);
+    if (yt.length < 2) yt = [y0, y1].map(v => +v.toPrecision(2));
+  } else {
+    if (y1 === y0) { const d = Math.abs(y0) * 0.05 || 1; y0 -= d; y1 += d; }
+    else if (!fin(sp.ymin) || !fin(sp.ymax)) { const pad = (y1 - y0) * 0.06; if (!fin(sp.ymin) && !(sp.zero && y0 === 0)) y0 -= pad; if (!fin(sp.ymax)) y1 += pad; }
+    yt = linTicks(y0, y1, Math.max(2, Math.round((H - 30) / 38)));
+  }
+  const yfmt = sp.yfmt || fmtNum;
+  const padL = Math.ceil(Math.max(...yt.map(v => g.measureText(yfmt(v)).width), 10)) + 8, padR = 8, padT = 8, padB = 20;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const X = v => padL + (v - x0) / (x1 - x0) * pw;
+  const Y = sp.ylog ? v => (v > 0 ? padT + ph * (1 - (Math.log10(v) - Math.log10(y0)) / (Math.log10(y1) - Math.log10(y0))) : NaN)
+    : v => padT + ph * (1 - (v - y0) / (y1 - y0));
+  // grid and y ticks
+  g.lineWidth = 1; g.strokeStyle = col('grid'); g.fillStyle = col('mute'); g.textAlign = 'right';
+  for (const v of yt) { const y = Math.round(Y(v)) + 0.5; if (y < padT - 1 || y > padT + ph + 1) continue; g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + pw, y); g.stroke(); g.fillText(yfmt(v), padL - 6, y); }
+  g.strokeStyle = col('axis'); g.beginPath(); g.moveTo(padL, padT + ph + 0.5); g.lineTo(padL + pw, padT + ph + 0.5); g.stroke();
+  // x ticks
+  const xk = sp.xkind || 'step', xf = xFormatter(xk), nx = Math.max(2, Math.floor(pw / 80));
+  const xt = (xk === 'time' || xk === 'rel') ? timeTicks(x0, x1, nx, xk === 'rel') : linTicks(x0, x1, nx);
+  g.textAlign = 'center'; g.fillStyle = col('mute'); let lastR = -1e9;
+  for (const v of xt) { const x = X(v), s = xf(v), w = g.measureText(s).width; if (x - w / 2 < lastR + 6 || x + w / 2 > W) continue; g.fillText(s, Math.max(w / 2, x), H - 8); lastR = x + w / 2; }
+  // reference lines (thresholds) and vertical event marks
+  g.save(); g.beginPath(); g.rect(padL, padT - 2, pw, ph + 4); g.clip();
+  for (const r of sp.refs || []) {
+    if (!fin(r.y)) continue; const y = Math.round(Y(r.y)) + 0.5; if (!fin(y)) continue;
+    g.strokeStyle = col(r.color || 'ink2'); g.globalAlpha = 0.7; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + pw, y); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    if (r.label) { g.textAlign = 'right'; g.fillStyle = col('ink2'); const ty = y - 8 < padT + 4 ? y + 8 : y - 8; g.fillText(r.label, padL + pw - 2, ty); }
+  }
+  for (const r of sp.vrefs || []) {
+    if (!fin(r.x) || r.x < x0 || r.x > x1) continue; const x = Math.round(X(r.x)) + 0.5;
+    g.strokeStyle = col('mute'); g.beginPath(); g.moveTo(x, padT); g.lineTo(x, padT + ph); g.stroke();
+    if (r.label) { g.textAlign = 'left'; g.fillStyle = col('ink2'); g.fillText(r.label, x + 3, padT + 6); }
+  }
+  // series
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const paths = [];
+  for (const s of sp.series) {
+    const pts = reduce(s.x, s.y, X, Y, x0, x1, sp.gap);
+    g.strokeStyle = col(s.color); g.globalAlpha = s.alpha || 1; g.lineWidth = s.w || 2; g.setLineDash(s.dash || []);
+    strokePath(g, pts); g.setLineDash([]); g.globalAlpha = 1; paths.push(pts);
+  }
+  // end dots on the main series
+  for (const s of sp.series) {
+    if (s.alpha && s.alpha < 1 || s.noDot) continue;
+    let i = s.x.length - 1; while (i >= 0 && !fin(s.y[i])) i--;
+    if (i < 0 || s.x[i] > x1 || s.x[i] < x0) continue; const px = X(s.x[i]), py = Y(s.y[i]); if (!fin(py)) continue;
+    g.fillStyle = col('surf'); g.beginPath(); g.arc(px, py, 5.5, 0, 7); g.fill();
+    g.fillStyle = col(s.color); g.beginPath(); g.arc(px, py, 3.5, 0, 7); g.fill();
+  }
+  g.restore();
+  c.geo = {x0, x1, padL, padT, pw, ph, X, Y, W, H, inv: px => x0 + (px - padL) / pw * (x1 - x0)};
+}
+function drawHeat(c) {
+  const sp = c.spec, nr = sp.rows.length, rowH = sp.rowH || 13, padT = 4, padB = 20;
+  const H = padT + nr * rowH + padB, {g, W} = setup(c.cv, H);
+  const ov = c.ov; ov.style.height = H + 'px'; ov.width = c.cv.width; ov.height = c.cv.height;
+  const labW = Math.ceil(Math.max(...sp.rows.map(r => g.measureText(r).width))) + 8, padL = labW, padR = 6, pw = W - padL - padR;
+  const xs = sp.x; if (!xs.length) return;
+  const x0 = xs[0], x1 = xs[xs.length - 1] === x0 ? x0 + 1 : xs[xs.length - 1];
+  // columns: one per data point, or merged when there are more than ~1 per 3 px
+  const nb = Math.max(1, Math.min(xs.length, Math.floor(pw / 3)));
+  const cols = [];
+  if (xs.length <= nb) xs.forEach((x, i) => cols.push({a: x, b: x, v: sp.v[i], i0: i, i1: i}));
+  else for (let b = 0; b < nb; b++) {
+    const i0 = Math.floor(b * xs.length / nb), i1 = Math.floor((b + 1) * xs.length / nb) - 1;
+    const v = sp.rows.map((_, r) => { let s = 0, n = 0; for (let i = i0; i <= i1; i++) { const z = sp.v[i][r]; if (fin(z)) { s += z; n++; } } return n ? s / n : NaN; });
+    cols.push({a: xs[i0], b: xs[i1], v, i0, i1});
+  }
+  const cw = pw / cols.length;
+  for (let k = 0; k < cols.length; k++) for (let r = 0; r < nr; r++) {
+    const cc = sp.color(cols[k].v[r]); if (!cc) continue;
+    g.fillStyle = cc; g.fillRect(padL + k * cw, padT + r * rowH, Math.ceil(cw + 0.5), rowH - 1);
+  }
+  g.fillStyle = col('mute'); g.textAlign = 'right';
+  sp.rows.forEach((r, i) => { if (!sp.rowEvery || i % sp.rowEvery === 0 || i === nr - 1) g.fillText(r, padL - 6, padT + i * rowH + rowH / 2); });
+  const xf = xFormatter(sp.xkind || 'step'); g.textAlign = 'center';
+  const pos = i => padL + (i + 0.5) * cw;
+  const ticks = linTicks(x0, x1, Math.max(2, Math.floor(pw / 80)));
+  let lastR = -1e9;
+  for (const v of ticks) { let k = cols.findIndex(cl => cl.b >= v); if (k < 0) continue; const x = pos(k), s = xf(v), w = g.measureText(s).width; if (x - w / 2 < lastR + 6) continue; g.fillText(s, Math.min(W - w / 2, Math.max(w / 2, x)), H - 8); lastR = x + w / 2; }
+  c.geo = {cols, padL, padT, pw, cw, rowH, nr, W, H};
+}
+function drawStrips(c) {
+  const sp = c.spec, rows = sp.rows, rowH = sp.rowH || 26, padT = 2, padB = 20;
+  const H = padT + rows.length * rowH + padB, {g, W} = setup(c.cv, H);
+  const ov = c.ov; ov.style.height = H + 'px'; ov.width = c.cv.width; ov.height = c.cv.height;
+  const xd = xDomain(sp); if (!xd) { c.geo = null; return; } const [x0, x1] = xd;
+  const ff = getComputedStyle(document.body).fontFamily; g.font = '600 11px ' + ff;
+  const labW = Math.ceil(Math.max(...rows.map(r => g.measureText(r.label).width))) + 8;
+  const nowW = Math.ceil(Math.max(30, ...rows.map(r => g.measureText(r.now || '').width))) + 8; g.font = '11px ' + ff;
+  const padL = labW, pw = W - padL - nowW;
+  const X = v => padL + (v - x0) / (x1 - x0) * pw;
+  const y0 = sp.ymin, y1 = sp.ymax > y0 ? sp.ymax : y0 + 1;
+  rows.forEach((r, i) => {
+    const top = padT + i * rowH, Y = v => top + 3 + (rowH - 7) * (1 - (Math.min(y1, Math.max(y0, v)) - y0) / (y1 - y0));
+    g.strokeStyle = col('grid'); g.lineWidth = 1; g.beginPath(); g.moveTo(padL, top + rowH - 3.5); g.lineTo(padL + pw, top + rowH - 3.5); g.stroke();
+    g.fillStyle = r.flag ? col('ink') : col('ink2'); g.textAlign = 'left'; g.font = (r.flag ? '600 ' : '') + '11px ' + getComputedStyle(document.body).fontFamily;
+    g.fillText(r.label, 0, top + rowH / 2);
+    g.textAlign = 'right'; g.fillStyle = col('ink'); g.fillText(r.now || '', W, top + rowH / 2); g.font = '11px ' + getComputedStyle(document.body).fontFamily;
+    g.save(); g.beginPath(); g.rect(padL, top, pw, rowH); g.clip();
+    if (r.segs) {      // flag spans (throttle reasons)
+      for (const s of r.segs) { if (s.b < x0 || s.a > x1) continue; g.fillStyle = col(s.color); const a = X(Math.max(x0, s.a)), b = X(Math.min(x1, s.b)); g.fillRect(a, top + 5, Math.max(1.5, b - a), rowH - 10); }
+    }
+    for (const rf of r.refs || []) { g.strokeStyle = col('ink2'); g.globalAlpha = 0.6; g.lineWidth = 1; g.setLineDash([2, 3]); strokePath(g, reduce(rf.x, rf.y, X, Y, x0, x1, sp.gap)); g.setLineDash([]); g.globalAlpha = 1; }
+    for (const s of r.series || []) { g.strokeStyle = col(s.color || 's1'); g.lineWidth = s.w || 1.5; g.setLineDash(s.dash || []); g.lineJoin = 'round'; strokePath(g, reduce(s.x, s.y, X, Y, x0, x1, sp.gap)); g.setLineDash([]); }
+    g.restore();
+  });
+  const xk = sp.xkind || 'time', xf = xFormatter(xk), xt = timeTicks(x0, x1, Math.max(2, Math.floor(pw / 80)), xk === 'rel');
+  g.textAlign = 'center'; g.fillStyle = col('mute'); let lastR = -1e9;
+  for (const v of xt) { const x = X(v), s = xf(v), w = g.measureText(s).width; if (x - w / 2 < lastR + 6 || x + w / 2 > padL + pw + 20) continue; g.fillText(s, x, H - 8); lastR = x + w / 2; }
+  c.geo = {x0, x1, padL, pw, rowH, padT, W, H, X, inv: px => x0 + (px - padL) / pw * (x1 - x0)};
+}
+// ---- hover: crosshair + one tooltip with every series; keyboard arrows move it
+const TIP = $('#tip');
+function showTip(cx, cy, title, rows) {
+  TIP.replaceChildren(h('div', {class: 'th'}, title), ...rows.map(r => h('div', {class: 'tr'}, r.color ? key({color: r.color, dash: r.dash, kind: r.kind}) : null, h('b', {}, r.value), h('span', {}, r.label || ''))));
+  TIP.style.display = 'block';
+  const tw = TIP.offsetWidth, th = TIP.offsetHeight, vw = innerWidth, vh = innerHeight;
+  let x = cx + 14, y = cy + 14; if (x + tw > vw - 6) x = cx - tw - 14; if (x < 6) x = 6; if (y + th > vh - 6) y = cy - th - 14; if (y < 6) y = 6;
+  TIP.style.left = x + 'px'; TIP.style.top = y + 'px';
+}
+function hideTip() { TIP.style.display = 'none'; }
+function hookHover(c) {
+  const cv = c.cv;
+  const at = (px, py, cx, cy) => {
+    const sp = c.spec, geo = c.geo; if (!sp || !geo) return;
+    const ov = c.ov, dpr = window.devicePixelRatio || 1, g = ov.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, geo.W, geo.H);
+    if (sp.type === 'heat') {
+      const k = Math.floor((px - geo.padL) / geo.cw), r = Math.floor((py - geo.padT) / geo.rowH);
+      if (k < 0 || k >= geo.cols.length || r < 0 || r >= geo.nr) { hideTip(); return; }
+      const cl = geo.cols[k], xt = xTipFormatter(sp.xkind || 'step');
+      g.strokeStyle = col('ink'); g.lineWidth = 1.5; g.strokeRect(geo.padL + k * geo.cw + 0.5, geo.padT + r * geo.rowH + 0.5, Math.max(2, geo.cw - 1), geo.rowH - 2);
+      showTip(cx, cy, (cl.a === cl.b ? xt(cl.a) : xt(cl.a) + ' to ' + fmtK(cl.b)), [{value: sp.vfmt(cl.v[r]), label: sp.rowTip ? sp.rowTip(r) : sp.rows[r]}]);
+      c.hoverX = k; return;
+    }
+    const xv = geo.inv(px); if (xv < geo.x0 - (geo.x1 - geo.x0) * 0.02 || xv > geo.x1 + (geo.x1 - geo.x0) * 0.02) { hideTip(); return; }
+    let snap = null; const rows = [];
+    if (sp.type === 'line') {
+      for (const s of sp.series) {
+        if (s.noTip) continue; const i = nearestIdx(s.x, s.y, xv); if (i < 0) continue;
+        if (snap === null) snap = s.x[i];
+        rows.push({color: s.color, dash: s.dash, value: (sp.yfmtTip || sp.yfmt || fmtNum)(s.y[i]), label: s.tipf ? s.tipf(i) : s.name, x: s.x[i], y: s.y[i]});
+      }
+      if (snap === null) { hideTip(); return; }
+      const x = Math.round(geo.X(snap)) + 0.5;
+      g.strokeStyle = col('ink2'); g.lineWidth = 1; g.beginPath(); g.moveTo(x, geo.padT); g.lineTo(x, geo.padT + geo.ph); g.stroke();
+      for (const r of rows) { const py2 = geo.Y(r.y), px2 = geo.X(r.x); if (!fin(py2)) continue; g.fillStyle = col('surf'); g.beginPath(); g.arc(px2, py2, 5.5, 0, 7); g.fill(); g.fillStyle = col(r.color); g.beginPath(); g.arc(px2, py2, 3.5, 0, 7); g.fill(); }
+    } else {
+      for (const rw of sp.rows) {
+        if (rw.segs) { const s = rw.segs.find(s => s.a <= xv + GPU_BIN && s.b >= xv - GPU_BIN); rows.push({value: s ? s.label : 'none', label: rw.label}); continue; }
+        for (const s of rw.series || []) { const i = nearestIdx(s.x, s.y, xv); if (i < 0) continue; if (snap === null) snap = s.x[i]; rows.push({color: s.color || 's1', dash: s.dash, value: sp.yfmt(s.y[i]), label: rw.label + (s.name ? ' ' + s.name : '')}); }
+      }
+      if (snap === null) snap = xv;
+      const x = Math.round(geo.X(snap)) + 0.5; g.strokeStyle = col('ink2'); g.lineWidth = 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, geo.H - 18); g.stroke();
+    }
+    showTip(cx, cy, xTipFormatter(sp.xkind || (sp.type === 'strips' ? 'time' : 'step'))(snap), rows.slice(0, 18));
+    c.hoverX = snap;
+  };
+  const clear = () => { hideTip(); if (c.geo) { const g = c.ov.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.ov.width, c.ov.height); } };
+  cv.addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(); at(e.clientX - r.left, e.clientY - r.top, e.clientX, e.clientY); });
+  cv.addEventListener('pointerdown', e => { const r = cv.getBoundingClientRect(); at(e.clientX - r.left, e.clientY - r.top, e.clientX, e.clientY); });
+  cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') clear(); });
+  cv.addEventListener('blur', clear);
+  cv.addEventListener('keydown', e => {
+    const geo = c.geo; if (!geo || !['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) return;
+    e.preventDefault(); if (e.key === 'Escape') return clear();
+    const r = cv.getBoundingClientRect();
+    if (c.spec.type === 'heat') { c.hk = Math.max(0, Math.min(geo.cols.length - 1, (c.hk ?? geo.cols.length) + (e.key === 'ArrowLeft' ? -1 : 1))); const px = geo.padL + (c.hk + 0.5) * geo.cw, py = geo.padT + geo.rowH / 2; return at(px, py, r.left + px, r.top + py); }
+    c.kx = Math.max(geo.padL, Math.min(geo.padL + geo.pw, (c.kx ?? geo.padL + geo.pw) + (e.key === 'ArrowLeft' ? -8 : 8)));
+    at(c.kx, 20, r.left + c.kx, r.top + 20);
+  });
+}
+document.addEventListener('pointerdown', e => { if (e.target.tagName !== 'CANVAS') hideTip(); });
+addEventListener('scroll', hideTip, {passive: true});
+// ---- table view of any chart (about 12 evenly spaced rows plus the latest)
+function tableFor(sp) {
+  const wrap = h('div', {class: 'tw'}), t = h('table', {class: 'dt'}); wrap.append(t);
+  const pick = (n, k = 12) => { if (n <= k) return [...Array(n).keys()]; const o = new Set(); for (let i = 0; i < k; i++) o.add(Math.round(i * (n - 1) / (k - 1))); return [...o]; };
+  if (sp.type === 'line') {
+    const ser = sp.series.filter(s => !s.noTip), xs = [...new Set(ser.flatMap(s => s.x.filter((_, i) => fin(s.y[i]))))].sort((a, b) => a - b);
+    const xf = xTipFormatter(sp.xkind || 'step');
+    t.append(h('tr', {}, h('th', {}, (sp.xkind === 'time' ? 'time' : sp.xkind === 'seen' ? 'images seen' : 'step')), ...ser.map(s => h('th', {}, s.name || 'value'))));
+    for (const i of pick(xs.length)) { const x = xs[i]; t.append(h('tr', {}, h('td', {}, xf(x).replace(/^step /, '')), ...ser.map(s => { const j = lowerBound(s.x, x); return h('td', {}, s.x[j] === x ? (sp.yfmt || fmtNum)(s.y[j]) : ''); }))); }
+  } else if (sp.type === 'heat') {
+    const idx = pick(sp.x.length, 8);
+    t.append(h('tr', {}, h('th', {}, ''), ...idx.map(i => h('th', {}, fmtK(sp.x[i])))));
+    sp.rows.forEach((r, k) => t.append(h('tr', {}, h('td', {}, r), ...idx.map(i => h('td', {}, sp.vfmt(sp.v[i][k]))))));
+  } else if (sp.type === 'strips') {
+    t.append(h('tr', {}, h('th', {}, ''), h('th', {}, 'latest'), h('th', {}, 'mean in view'), h('th', {}, 'min'), h('th', {}, 'max')));
+    for (const r of sp.rows) {
+      if (r.segs) { t.append(h('tr', {}, h('td', {}, r.label), h('td', {}, r.now || ''), h('td', {colspan: 3}, r.segs.length + ' flagged spans'))); continue; }
+      for (const s of r.series || []) {
+        const [x0, x1] = xDomain(sp) || [0, 0]; const ys = s.y.filter((v, i) => s.x[i] >= x0 && s.x[i] <= x1 && fin(v));
+        t.append(h('tr', {}, h('td', {}, r.label + (s.name ? ' ' + s.name : '')), h('td', {}, sp.yfmt(ys[ys.length - 1])), h('td', {}, sp.yfmt(mean(ys))), h('td', {}, sp.yfmt(Math.min(...ys))), h('td', {}, sp.yfmt(Math.max(...ys)))));
+      }
+    }
+  }
+  return wrap;
+}
+
+// ======================================================================================================
+// rendering: header, attention, settings
+function runKeyLine() {
+  if (!AB) return null;
+  return h('span', {class: 'runkey'}, RUNS.map(r => h('span', {class: 'lk'}, key({color: 'ink2', dash: r.idx === 1}), h('b', {}, r.tag), ' ', r.name)));
+}
+function renderTop() {
+  $('#runs').replaceChildren(...(RUNS.length ? RUNS.map(r => h('span', {class: 'lk'}, AB ? key({color: 'ink2', dash: r.idx === 1}) : null, AB ? h('span', {class: 'runtag'}, r.tag) : null, h('b', {}, r.name))) : [h('span', {}, 'no run selected')]));
+  const worst = RUNS.map(fresh).sort((a, b) => LV[b.lvl] - LV[a.lvl])[0];
+  if (worst) $('#fresh').replaceChildren(h('span', {class: 'dot ' + worst.lvl}), h('span', {}, worst.short));
+}
+const LV = {ok: 0, note: 1, na: 1, warn: 2, serious: 3, crit: 4};
+const LVNAME = {ok: 'OK', note: 'Note', na: 'Not checked', warn: 'Warning', serious: 'Serious', crit: 'Critical'};
+const LVICON = {ok: '✓', note: 'i', na: '–', warn: '!', serious: '!', crit: '×'};
+function fresh(run) {
+  const tl = run.tails.metrics, age = run.age(), iv = run.logInterval();
+  const lostFor = tl.okAt ? (Date.now() - tl.okAt) / 1000 : Infinity;
+  if (!tl.okAt && tl.err) return {lvl: 'crit', short: 'server not reachable', text: 'The page cannot reach the server.'};
+  if (lostFor > Math.max(30, POLL / 1000 * 4)) return {lvl: 'serious', short: 'lost the server ' + fmtDur(lostFor) + ' ago', text: `The page has had no answer from the server for ${fmtDur(lostFor)} (${tl.err || 'no reply'}). The numbers shown are from before.`};
+  if (tl.missing) return {lvl: 'serious', short: 'no metrics.jsonl', text: 'metrics.jsonl does not exist (yet) in ' + run.dir};
+  if (run.stopped) return {lvl: 'note', short: 'stopped', text: `The run wrote its stop event${fin(age) ? ' ' + fmtDur(age) + ' ago' : ''}.`};
+  if (!fin(age)) return {lvl: 'na', short: 'age unknown', text: 'Cannot tell the age of the last line (no Last-Modified header and no started/secs).'};
+  const warnAt = Math.max(90, 8 * iv), badAt = Math.max(300, 30 * iv);
+  const short = (age < 60 ? Math.round(age) + ' s' : fmtDur(age)) + ' ago';
+  if (age < warnAt) return {lvl: 'ok', short: 'live · ' + short, text: `Last log line ${short}.`};
+  if (age < badAt) return {lvl: 'warn', short: 'quiet · ' + short, text: `No new log line for ${fmtDur(age)}; lines usually come every ${fmtDur(iv)}. Sampling the filmstrip or saving can pause the log for a minute; longer means a hang.`};
+  return {lvl: 'serious', short: 'stale · ' + short, text: `No new log line for ${fmtDur(age)} (usually every ${fmtDur(iv)}): the run hangs, crashed or stopped without a stop event.`};
+}
+function gpuWindow(run, secs) {   // per GPU stats over the last `secs` seconds of gpu.jsonl
+  const out = [];
+  for (const [i, g] of run.gpus.entries()) {
+    const v = g.view(), lo = lowerBound(v.t, run.gpuT1 - secs), sl = k => (v.v[k] || []).slice(lo);
+    const thr = new Set(sl('thr').flatMap(s => s ? s.split(' ') : []));
+    out.push({i, util: mean(sl('util')), power: mean(sl('power')), plim: mean(sl('power_limit')), temp: Math.max(...sl('temp').filter(fin)), clock: mean(sl('clock')),
+      mem: Math.max(...sl('mem').filter(fin)), memt: mean(sl('mem_total')), thr, n: v.t.length - lo});
+  }
+  return out;
+}
+const THR_KIND = r => /therm|slowdown/i.test(r) && !/power/i.test(r) ? 'thermal' : /power|brake/i.test(r) ? 'power' : /idle|application|sync_boost|display/i.test(r) ? 'benign' : 'other';
+function phasesOf(rec) {
+  const rm = rec && rec.rank_ms; if (!rm || typeof rm !== 'object') return null;
+  const ks = Object.keys(rm).filter(k => Array.isArray(rm[k])).sort((a, b) => (PHASE_ORDER.indexOf(a) + 99 * (PHASE_ORDER.indexOf(a) < 0)) - (PHASE_ORDER.indexOf(b) + 99 * (PHASE_ORDER.indexOf(b) < 0)));
+  if (!ks.length) return null;
+  const n = Math.max(...ks.map(k => rm[k].length));
+  const ranks = Array.from({length: n}, (_, r) => { const o = {}; let tot = 0; for (const k of ks) { const v = num(rm[k][r]); o[k] = v; if (fin(v)) tot += v; } o.total = tot; o.lag = (fin(o.wait) ? o.wait : fin(o.data) ? o.data : 0) + (fin(o.text) ? o.text : 0); return o; });
+  return {keys: ks, ranks};
+}
+function checks(run) {
+  const C = [], add = (lvl, title, detail, href) => C.push({lvl, title, detail, href});
+  const m = run.meta, l = run.last, f = fresh(run);
+  if (!m) add('warn', 'meta.json ' + (run.metaErr || 'not loaded'), 'Settings, totals, cost and expected throughput are unknown until it appears.', '#cfg');
+  // progress and hang
+  const gw = run.gpus.length ? gpuWindow(run, 60) : [];
+  const gAge = run.gpuAge();
+  const spinning = gw.length && gw.every(g => g.util > 90) && gw.every(g => fin(g.plim) && g.power < 0.45 * g.plim);
+  if (f.lvl === 'serious' && spinning && gAge < 120) add('crit', 'Hang: GPUs spin but no step finishes', `${f.text} Every GPU reports over 90% utilisation at under half its power limit: the ranks are stuck in a collective (one rank died or diverged). It will not recover by itself; restart from the last checkpoint.`, '#c-gpu-util');
+  else if (f.lvl !== 'ok' && f.lvl !== 'note') add(f.lvl === 'na' ? 'note' : f.lvl, f.short.replace(/^\w/, s => s.toUpperCase()), f.text, '#foot');
+  else add('ok', 'Log is fresh', f.text);
+  if (run.gpus.length && fin(gAge) && gAge > 60 && !run.stopped) add('warn', 'GPU log is stale', `The last gpu.jsonl line is ${fmtDur(gAge)} old: the GPU monitor stopped. GPU panels show the past.`, '#gpus');
+  if (!l) { add('na', 'No training lines yet', 'metrics.jsonl has no training lines.'); return C; }
+  // numbers
+  const bad = ['loss', 'loss_mse', 'gnorm'].filter(k => k in l && !fin(num(l[k])));
+  if (bad.length) add('crit', 'Non-finite ' + bad.join(', '), `At step ${fmtInt(l.step)} ${bad.join(' and ')} is NaN or infinite: the run has diverged. Stop it and resume from a checkpoint before this step, with a lower learning rate.`, '#c-loss');
+  // throughput
+  const ips = num(l.ips), exp = num((m || {}).expected_ips);
+  if (fin(ips) && fin(exp)) {
+    const r = ips / exp;
+    add(r < 0.75 ? 'serious' : r < 0.92 ? 'warn' : 'ok', `Throughput ${fmtInt(ips)} img/s, ${pct(r)} of the expected ${fmtInt(exp)}`, r < 0.92 ? 'See where the step time goes below (section 3).' : '', '#c-ips');
+  } else add('na', 'Throughput against expected', fin(ips) ? 'meta.json has no expected_ips.' : 'No ips in the log.');
+  // ranks
+  const ph = phasesOf(run.lastWith('rank_ms'));
+  if (ph) {
+    const lags = ph.ranks.map(r => r.lag), med = median(lags), worst = lags.indexOf(Math.max(...lags));
+    const wk = ph.keys.includes('wait') ? 'wait' : ph.keys.includes('data') ? 'data' : null;
+    const waits = wk ? ph.ranks.map(r => r[wk]) : [], wmax = Math.max(...waits.filter(fin));
+    const wr = waits.indexOf(wmax), wshare = fin(wmax) && ph.ranks[wr] && ph.ranks[wr].total > 0 ? wmax / ph.ranks[wr].total : 0, others = ph.ranks.length - 1;
+    if (wk && wmax > 5 && wshare > 0.02) add(wmax > 25 && wshare > 0.08 ? 'serious' : 'warn', `Rank ${wr} waits ${fmtNum(wmax, 2)} ms per step for data (${pct(wshare)} of its step)`, `Its data thread cannot keep up${others > 0 ? `, and the other ${others} rank${others > 1 ? 's wait' : ' waits'} for it at the gradient sync` : ''}. Check the host CPU load and the disk read rate.`, '#c-ranks');
+    else if (lags[worst] - med > 10) add('warn', `Rank ${worst} needs ${fmtNum(lags[worst] - med, 2)} ms more than the median before its forward pass`, 'The others wait for it at the sync.', '#c-ranks');
+    else if (wk) add('ok', `Data wait at most ${fmtNum(wmax, 2)} ms (${pct(wshare, 1)} of the step)`, '');
+  }
+  // gradient
+  const recent = run.T.slice(-25), cf = mean(recent.map(r => num(r.clip_frac)));
+  if (fin(cf)) add(cf > 0.5 ? 'warn' : cf > 0.2 ? 'note' : 'ok', `${pct(cf)} of recent steps clipped`, cf > 0.5 ? `Gradient norm is above the clip value (${CLIP_AT}) on most steps: the learning rate may be too high for this stage. Usual during warm-up.` : '', '#c-gnorm');
+  // validation
+  const vs = run.V.filter(r => r.val && r.val.ema && fin(num(r.val.ema.loss)));
+  if (vs.length >= 4) {
+    const v = vs.map(r => num(r.val.ema.loss)), mn = Math.min(...v), lv = v[v.length - 1], mi = v.indexOf(mn);
+    if (lv > mn * 1.01 && vs.length - 1 - mi >= 2) add('warn', `EMA validation loss is ${pct(lv / mn - 1, 1)} above its best (step ${fmtInt(vs[mi].step)})`, 'Two or more validations in a row above the best: look at which timestep bins rose in the heatmap.', '#c-valt');
+    else add('ok', 'EMA validation loss at or near its best', `${fmtNum(lv, 4)} at step ${fmtInt(vs[vs.length - 1].step)}`);
+  }
+  // GPUs
+  if (gw.length && !spinning) {
+    const busy = gw.filter(g => fin(g.util)), mu = median(busy.map(g => g.util));
+    const low = busy.filter(g => g.util < 85 && mu > 95);
+    if (low.length) add('warn', `GPU ${low.map(g => g.i).join(', ')} at ${low.map(g => fmtInt(g.util) + '%').join(', ')} utilisation while the others are busy`, 'That card waits: for its data, or for the others at the sync. Compare its rank in the step-time bars.', '#c-gpu-util');
+    const hot = gw.filter(g => [...g.thr].some(r => THR_KIND(r) === 'thermal'));
+    if (hot.length) add('serious', `GPU ${hot.map(g => g.i).join(', ')} thermally throttled (${hot.map(g => fmtInt(g.temp) + ' °C, ' + fmtInt(g.clock) + ' MHz').join('; ')})`, `It runs at lower clocks than the others (median ${fmtInt(median(gw.map(g => g.clock)))} MHz), and because every step waits for the slowest card, it slows all ${gw.length}. Ask the host to fix cooling, or move to another box if it persists.`, '#c-gpu-thr');
+    const capped = gw.filter(g => [...g.thr].some(r => THR_KIND(r) === 'power'));
+    if (capped.length) add('note', `${capped.length} of ${gw.length} GPUs at their power cap (${[...new Set(capped.map(g => fmtInt(g.plim) + ' W'))].join(', ')})`, 'Expected when the host limits power: the clocks drop a little, the work is the same. Not a fault.', '#c-gpu-power');
+    const warm = gw.filter(g => g.temp >= 85 && !hot.includes(g));
+    if (warm.length) add('warn', `GPU ${warm.map(g => g.i).join(', ')} at ${warm.map(g => fmtInt(g.temp) + ' °C').join(', ')}`, 'Close to where cards throttle.', '#c-gpu-temp');
+    const full = gw.filter(g => fin(g.memt) && g.mem / g.memt > 0.96);
+    if (full.length) add('warn', `GPU ${full.map(g => g.i).join(', ')} memory nearly full`, 'A larger bucket or a longer caption may run out of memory.', '#c-gpu-mem');
+    if (!low.length && !hot.length && !warm.length && !full.length) add('ok', `All ${gw.length} GPUs busy and cool`, `median ${fmtInt(mu)}% utilisation, hottest ${fmtInt(Math.max(...gw.map(g => g.temp)))} °C`);
+  } else if (!run.gpus.length) add('na', 'GPU log', run.tails.gpu.missing ? 'gpu.jsonl does not exist (is scripts/gpumon.py running?).' : 'No GPU lines yet.');
+  const hl = run.hostLast;
+  if (hl) {
+    const ru = num(hl.ram_used_gb) / num(hl.ram_total_gb);
+    if (ru > 0.9) add('warn', `Host RAM ${pct(ru)} used`, 'Close to the out-of-memory killer; the page cache already gave way.', '#c-host-ram');
+    if (num(hl.load1) > num(hl.cpus)) add('note', `Host load ${fmtNum(num(hl.load1), 3)} on ${hl.cpus} CPUs`, 'More runnable threads than cores: data threads may starve.', '#c-host-load');
+  }
+  // data mix
+  const dm = dataMix(run, 50);
+  if (dm && m && m.weights) {
+    const off = Object.entries(m.weights).map(([s, w]) => [s, (dm.src[s] || 0) - num(w)]).filter(([, d]) => Math.abs(d) > 0.05);
+    if (off.length) add('warn', 'Source mix differs from the configured weights', off.map(([s, d]) => `${s} ${d > 0 ? '+' : ''}${(d * 100).toFixed(1)} points`).join(', ') + ' over the last 50 log windows.', '#c-data-src');
+    else add('ok', 'Source mix matches the configured weights', 'within 5 points over the last 50 log windows');
+  }
+  return C;
+}
+function renderAttention() {
+  const el = $('#attn');
+  if (!RUNS.length) { el.replaceChildren(h('h2', {}, 'No run selected'), pickerNode()); return; }
+  const items = RUNS.flatMap(r => checks(r).map(c => ({...c, run: r})));
+  const probs = items.filter(c => LV[c.lvl] >= 2).sort((a, b) => LV[b.lvl] - LV[a.lvl]);
+  const notes = items.filter(c => c.lvl === 'note' || c.lvl === 'na');
+  const oks = items.filter(c => c.lvl === 'ok');
+  const row = c => h('div', {class: 'al'}, h('span', {class: 'badge ' + (c.lvl === 'na' ? 'note' : c.lvl), title: LVNAME[c.lvl], 'aria-label': LVNAME[c.lvl]}, LVICON[c.lvl]),
+    h('span', {class: 't'}, AB ? h('span', {class: 'runtag'}, c.run.tag) : null, c.title),
+    (c.detail || c.href) ? h('span', {class: 'd'}, c.detail || '', c.href ? [' ', h('a', {href: c.href}, 'see panel')] : null) : null);
+  el.replaceChildren(
+    h('h2', {}, probs.length ? `Needs attention: ${probs.length} ${probs.length === 1 ? 'item' : 'items'}` : 'Nothing needs attention'),
+    ...probs.map(row), ...notes.map(row),
+    oks.length ? h('div', {class: 'okline'}, h('span', {class: 'badge ok', style: 'width:14px;height:14px;font-size:9px;margin-right:6px;vertical-align:-2px'}, '✓'),
+      oks.map(c => (AB ? c.run.tag + ': ' : '') + c.title).join(' · ')) : null);
+}
+function pickerNode() {
+  const box = h('div', {class: 'picker'}, h('p', {}, 'Open this page as monitor.html?run=NAME, or ?run=A,B to compare two runs. Runs found here:'));
+  fetch('./', {cache: 'no-store'}).then(r => r.ok ? r.text() : '').then(t => {
+    const names = [...t.matchAll(/href="([^"?#/][^"?#]*)\/"/g)].map(m => decodeURIComponent(m[1])).filter(n => !n.startsWith('.'));
+    box.append(...(names.length ? names.map(n => h('a', {href: '?run=' + encodeURIComponent(n)}, n)) : [h('p', {}, 'none listed (the server shows no directory index)')]));
+  }).catch(() => {});
+  return box;
+}
+function kpi(label, value, sub, bar) { return h('div', {class: 'kpi'}, h('div', {class: 'l'}, label), h('div', {class: 'v'}, value), sub ? h('div', {class: 's'}, sub) : null, fin(bar) ? h('div', {class: 'bar'}, h('i', {style: `width:${Math.max(0, Math.min(100, bar * 100))}%`})) : null); }
+function renderKPIs() {
+  const box = $('#kpis'); box.replaceChildren();
+  for (const run of RUNS) {
+    const m = run.meta || {}, l = run.last, f = fresh(run);
+    const steps = run.steps, step = l ? l.step : NaN, seen = l ? run.seen(l) : NaN;
+    const live = f.lvl === 'ok' || f.lvl === 'warn';
+    const el = run.elapsed() + (live && fin(run.age()) ? run.age() : 0);
+    const rate = run.rate(), eta = fin(steps) && fin(rate) && rate > 0 ? (steps - step) / rate : NaN;
+    const usd = num(m.usd_per_hour), ips = l ? num((run.lastWith('ips') || {}).ips) : NaN, exp = num(m.expected_ips);
+    const sgl = num(m.single_gpu_ips), world = num(m.world);
+    const end = fin(eta) ? new Date(Date.now() + eta * 1000) : null;
+    const tiles = [
+      kpi('Step', l ? fmtInt(step) : '–', fin(steps) ? `of ${fmtInt(steps)} · ${pct(step / steps, 1)}` : 'total unknown', fin(steps) ? step / steps : NaN),
+      kpi('Images seen', fmtK(seen), fin(run.gbs) ? `${fmtInt(run.gbs)} per step` : ''),
+      kpi('Training time', fmtDur(el), (() => { const nres = run.E.filter(e => e.event === 'resume').length; return (nres ? `${nres + 1} segments, the last` : 'started') + (fin(num(m.started)) ? ' at ' + fmtClock(num(m.started)) : ''); })()),
+      kpi('ETA', run.stopped ? 'stopped' : fmtDur(eta), end && !run.stopped ? `ends about ${fmtClock(end / 1000)} (${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'})` : ''),
+      kpi('Cost of the training time', fin(usd) ? '$' + (usd * el / 3600).toFixed(2) : '–', fin(usd) ? `$${usd}/h${fin(eta) && !run.stopped ? ' · $' + (usd * (el + eta) / 3600).toFixed(0) + ' at the end' : ''}; setup and restarts not counted` : 'usd_per_hour not set'),
+      kpi('Cost per million images', fin(usd) && fin(ips) && ips > 0 ? '$' + (usd / (ips * 3600) * 1e6).toFixed(2) : '–', fin(usd) && fin(seen) && seen > 0 ? `so far $${(usd * el / 3600 / seen * 1e6).toFixed(2)}` : 'at the current img/s'),
+      kpi('Images per second', fmtInt(ips), fin(exp) ? `${pct(ips / exp)} of ${fmtInt(exp)} expected` : 'expected_ips not set', fin(exp) ? ips / exp : NaN),
+      kpi('Scaling efficiency', fin(sgl) && fin(world) ? pct(ips / (sgl * world)) : '–', fin(sgl) && fin(world) ? `against ${world} × ${fmtNum(sgl)} img/s on one GPU` : 'single_gpu_ips not set'),
+    ];
+    box.append(h('div', {class: 'kpirow'}, AB ? h('div', {class: 'rl'}, h('span', {class: 'runtag'}, run.tag), run.name) : null, h('div', {class: 'kpis'}, tiles)));
+  }
+}
+function renderCfg() {
+  const box = $('#cfg'); box.replaceChildren();
+  const short = (k, v) => h('span', {class: 'chip'}, k + ' ', h('b', {}, v));
+  for (const run of RUNS) {
+    const m = run.meta; if (!m) continue; const c = m.config || {};
+    const chips = [
+      short('GPUs × batch × accum', `${m.world ?? '?'} × ${m.bs ?? '?'} × ${m.accum ?? 1} = ${m.global_bs ?? '?'}`),
+      short('params', fmtNum(num(m.params_m), 4) + 'M'), short('lr', fmtNum(num(c.lr))), short('warmup', fmtInt(num(c.warmup))),
+      short('decay from', fmtInt(num(c.decay_start))), short('shift', c.shift ?? '–'), short('EMA', c.ema ?? '–'), short('pos_scale', c.pos_scale ?? '–'),
+      short('cfg_drop', m.cfg_drop ?? '–'), short('p_long', m.p_long ?? '–'),
+      m.weights ? short('sources', Object.entries(m.weights).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(' · ')) : null,
+      m.buckets ? short('buckets', Object.entries(m.buckets).map(([k, v]) => Array.isArray(v) ? v.join('×') : k).join(' · ')) : null,
+      c.init ? short('init', String(c.init).split('/').slice(-2).join('/')) : null,
+    ];
+    const all = h('table', {class: 'kv'}, Object.entries(c).sort().map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, typeof v === 'object' ? JSON.stringify(v) : String(v)))));
+    box.append(h('details', {class: 'cfg'}, h('summary', {}, AB ? h('span', {class: 'runtag'}, run.tag) : null, 'Settings of ' + run.name), h('div', {class: 'chips'}, chips), all));
+  }
+  if (AB && RUNS.every(r => r.meta)) {
+    const a = RUNS[0].meta.config || {}, b = RUNS[1].meta.config || {};
+    const ks = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => k !== 'run' && JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
+    const t = h('table', {class: 'kv'}, h('tr', {}, h('th', {}, 'setting'), h('th', {}, 'A'), h('th', {}, 'B')), ks.map(k => h('tr', {}, h('th', {}, k), h('td', {}, JSON.stringify(a[k]) ?? '–'), h('td', {}, JSON.stringify(b[k]) ?? '–'))));
+    box.prepend(h('details', {class: 'cfg', open: true}, h('summary', {}, `Settings that differ between A and B (${ks.length})`), ks.length ? t : h('p', {}, 'none')));
+  }
+}
+
+// ======================================================================================================
+// 1. filmstrip and scores
+const FILM = {cat: 'all', mode: 'key', custom: new Set(), size: matchMedia('(max-width:700px)').matches ? 64 : 96, sig: ''};
+function filmData() {
+  const runs = RUNS.filter(r => r.film && Array.isArray(r.film.prompts));
+  if (!runs.length) return null;
+  const prompts = runs[0].film.prompts;
+  const steps = [...new Set(runs.flatMap(r => (r.film.steps || []).map(Number).filter(fin)))].sort((a, b) => a - b);
+  return {runs, prompts, steps};
+}
+function keySteps(all, maxCols) {
+  if (all.length <= maxCols) return all;
+  const out = new Set([all[0], all[all.length - 1]]), nz = all.filter(s => s > 0), a = nz[0], b = all[all.length - 1], m = maxCols - 2;
+  for (let k = 0; k < m && a && b > a; k++) {
+    const target = a * (b / a) ** (k / m);
+    const cand = all.filter(s => !out.has(s)).sort((x, y) => Math.abs(Math.log(x || 1) - Math.log(target)) - Math.abs(Math.log(y || 1) - Math.log(target)))[0];
+    if (cand != null) out.add(cand);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+function shownSteps(fd) {
+  const w = $('#film').clientWidth || 800, lab = w < 500 ? 70 : 190, per = (FILM.size + 2) * fd.runs.length + 4;
+  const maxCols = Math.max(3, Math.floor((w - lab) / per));
+  if (FILM.mode === 'all') return fd.steps;
+  if (FILM.mode === 'last') return [fd.steps[0], ...fd.steps.slice(1).slice(-(maxCols - 1))];
+  if (FILM.mode === 'custom') return fd.steps.filter(s => FILM.custom.has(s));
+  return keySteps(fd.steps, maxCols);
+}
+function renderFilm(force) {
+  const fd = filmData(), emp = $('#filmempty');
+  if (!fd) { $('#film').replaceChildren(); $('#filmf').replaceChildren(); $('#filmsteps').replaceChildren(); emp.textContent = 'No filmstrip yet: ' + RUNS.map(r => `${r.name}/film/index.json ${r.filmErr || 'has no prompts'}`).join('; ') + '.'; return; }
+  emp.textContent = '';
+  const steps = shownSteps(fd), cats = [...new Set(fd.prompts.map(p => p.cat))];
+  const sig = JSON.stringify([fd.steps, steps, FILM.cat, FILM.size, fd.runs.map(r => r.filmText.length)]);
+  $('#filmv').textContent = `${fd.prompts.length} prompts · ${fd.steps.length} steps, latest ${fmtInt(fd.steps[fd.steps.length - 1])}`;
+  // controls
+  const segBtn = (label, on, fn) => h('button', {type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: fn}, label);
+  $('#filmf').replaceChildren(
+    h('span', {}, 'Category'), h('select', {onchange: e => { FILM.cat = e.target.value; renderFilm(); }}, h('option', {value: 'all'}, 'all'), cats.map(c => h('option', {value: c, selected: c === FILM.cat}, c))),
+    h('span', {style: 'margin-left:8px'}, 'Steps'), h('span', {class: 'seg'}, segBtn('key steps', FILM.mode === 'key', () => { FILM.mode = 'key'; renderFilm(); }), segBtn('latest', FILM.mode === 'last', () => { FILM.mode = 'last'; renderFilm(); }), segBtn('all', FILM.mode === 'all', () => { FILM.mode = 'all'; renderFilm(); })),
+    h('span', {style: 'margin-left:8px'}, 'Size'), h('span', {class: 'seg'}, [64, 96, 160].map(s => segBtn(({64: 'S', 96: 'M', 160: 'L'})[s], FILM.size === s, () => { FILM.size = s; renderFilm(); }))),
+    AB ? runKeyLine() : null);
+  $('#filmsteps').replaceChildren(h('span', {class: 'cap', style: 'align-self:center;white-space:nowrap;margin-right:2px'}, 'pick:'), ...fd.steps.map(s => {
+    const on = steps.includes(s);
+    return h('button', {type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => {
+      if (FILM.mode !== 'custom') { FILM.custom = new Set(steps); FILM.mode = 'custom'; }
+      FILM.custom.has(s) ? FILM.custom.delete(s) : FILM.custom.add(s); renderFilm();
+    }}, fmtK(s));
+  }));
+  if (!force && sig === FILM.sig) return; FILM.sig = sig;
+  const prompts = fd.prompts.filter(p => FILM.cat === 'all' || p.cat === FILM.cat);
+  const narrow = ($('#film').clientWidth || 800) < 500, H = FILM.size;
+  const grid = h('div', {class: 'fg', style: `grid-template-columns:${narrow ? 70 : 190}px repeat(${steps.length}, max-content)`});
+  grid.append(h('div', {class: 'fh'}), ...steps.map(s => h('div', {class: 'fh'}, s === 0 ? 'step 0' : fmtK(s))));
+  for (const p of prompts) {
+    grid.append(h('div', {class: 'fp', title: p.text, style: `height:${H}px`}, h('b', {}, `#${p.i} ${p.cat}`), narrow ? null : h('span', {}, p.text)));
+    for (const s of steps) {
+      const cells = fd.runs.map(r => {
+        const w = H;
+        if (!(r.film.steps || []).map(Number).includes(s)) return h('div', {class: 'cell miss', style: `height:${H}px;width:${w}px`}, AB ? r.tag + ' –' : '–');
+        const img = h('img', {src: `${r.dir}film/${s}/${p.i}.jpg`, loading: 'lazy', decoding: 'async', alt: `${AB ? r.tag + ' ' : ''}step ${s}: ${p.text}`});
+        img.onerror = () => { img.replaceWith(h('span', {class: 'empty', style: 'font-size:10px;padding:2px'}, 'missing')); };
+        return h('button', {type: 'button', class: 'cell', style: `height:${H}px;width:${w}px`, onclick: () => openLB(p, s, r.idx)}, img, AB ? h('span', {class: 'ab'}, r.tag) : null);
+      });
+      grid.append(AB ? h('div', {class: 'pair'}, cells) : cells[0]);
+    }
+  }
+  $('#film').replaceChildren(grid);
+}
+// lightbox: one prompt, two panes (step and run each), arrows step the right pane
+const LB = {p: null, L: {s: 0, r: 0}, R: {s: 0, r: 0}};
+function openLB(p, s, ri) {
+  const fd = filmData(); LB.p = p;
+  LB.L = {s: AB ? s : fd.steps[0], r: 0}; LB.R = {s, r: AB ? 1 : ri};
+  if (!AB && s === fd.steps[0]) LB.R.s = fd.steps[fd.steps.length - 1];
+  drawLB(); const d = $('#lb'); if (!d.open) d.showModal();
+}
+function drawLB() {
+  const fd = filmData(), p = LB.p, d = $('#lb'); if (!fd || !p) return;
+  const pane = side => {
+    const st = LB[side], run = RUNS[st.r];
+    const sel = h('select', {'aria-label': 'step', onchange: e => { st.s = +e.target.value; drawLB(); }}, fd.steps.map(s => h('option', {value: s, selected: s === st.s}, 'step ' + fmtInt(s))));
+    const rsel = AB ? h('select', {'aria-label': 'run', onchange: e => { st.r = +e.target.value; drawLB(); }}, RUNS.map(r => h('option', {value: r.idx, selected: r.idx === st.r}, r.tag + ': ' + r.name))) : null;
+    const nav = d2 => h('button', {type: 'button', 'aria-label': d2 < 0 ? 'previous step' : 'next step', onclick: () => { const i = fd.steps.indexOf(st.s) + d2; if (i >= 0 && i < fd.steps.length) { st.s = fd.steps[i]; drawLB(); } }}, d2 < 0 ? '‹' : '›');
+    const has = run.film && (run.film.steps || []).map(Number).includes(st.s);
+    return h('figure', {}, h('figcaption', {}, rsel, nav(-1), sel, nav(1)),
+      has ? h('img', {src: `${run.dir}film/${st.s}/${p.i}.jpg`, alt: `step ${st.s}`}) : h('div', {class: 'empty', style: 'padding:40px;text-align:center'}, 'no image at this step'));
+  };
+  const sampler = (RUNS[LB.R.r].film || {}).sampler;
+  d.replaceChildren(
+    h('div', {class: 'lbh'}, h('div', {style: 'flex:1'}, h('div', {class: 'm'}, `#${p.i} · ${p.cat} · ${p.w}×${p.h} · seed ${p.seed}` + (sampler ? ` · ${Object.entries(sampler).map(([k, v]) => k + ' ' + v).join(', ')}` : '')), h('p', {}, p.text)),
+      h('button', {type: 'button', onclick: () => d.close(), 'aria-label': 'close'}, 'Close')),
+    h('div', {class: 'lb'}, pane('L'), pane('R')),
+    h('div', {class: 'cap', style: 'margin-top:8px'}, 'Arrow keys step the right image; Esc closes.'));
+}
+$('#lb').addEventListener('keydown', e => {
+  if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.tagName === 'SELECT') return;
+  const fd = filmData(), i = fd.steps.indexOf(LB.R.s) + (e.key === 'ArrowLeft' ? -1 : 1);
+  if (i >= 0 && i < fd.steps.length) { LB.R.s = fd.steps[i]; drawLB(); }
+});
+$('#lb').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+function renderScores() {
+  const keys = new Set();
+  for (const r of RUNS) for (const o of r.S) for (const k in o) if (k !== 'step' && k !== 'seen' && fin(num(o[k])) && typeof o[k] !== 'boolean') keys.add(k);
+  const ppl = k => /_ppl$/.test(k) || k === 'person_rate';
+  const known = Object.keys(SCORE_NAME), order = [...keys].sort((a, b) => ((known.indexOf(a) + 1 || 99) - (known.indexOf(b) + 1 || 99)) || a.localeCompare(b));
+  const gen = order.filter(k => !ppl(k)), pp = order.filter(ppl);
+  $('#pplh').style.display = pp.length ? '' : 'none';
+  if (!keys.size) {
+    const c = card($('#scores'), 'scores-none', 'Scores', '', {noTable: true});
+    setSpec(c, null, 'No scored snapshots yet: ' + RUNS.map(r => `${r.name}/scores.jsonl ${r.tails.scores.missing ? 'does not exist' : 'is empty'}`).join('; ') + '. The scorer writes one line per EMA snapshot.');
+    return;
+  }
+  CARDS.get('scores-none')?.el.remove();
+  for (const [box, ks] of [[$('#scores'), gen], [$('#scoresppl'), pp]]) for (const k of ks) {
+    const dir = LOWER_BETTER(k) ? 'lower is better' : HIGHER_BETTER(k) ? 'higher is better' : '';
+    const c = card(box, 'score-' + k, (SCORE_NAME[k] || k) + (ppl(k) && k !== 'person_rate' ? ', people' : ''), '', {mini: false});
+    const series = RUNS.map(r => { const S = r.S.filter(o => fin(num(o[k]))); return {x: S.map(o => fin(num(o.seen)) ? num(o.seen) : o.step * r.gbs), y: S.map(o => num(o[k])), color: 's1', dash: r.dash(), name: AB ? r.tag : k}; });
+    const a = series[0].y, lv = a[a.length - 1];
+    c.val.textContent = fin(lv) ? fmtNum(lv, 4) : '';
+    c.capEl.textContent = [dir, a.length > 1 ? `${lv - a[0] >= 0 ? '+' : ''}${fmtNum(lv - a[0], 3)} since ${fmtK(series[0].x[0])} images` : '', k === 'person_rate' ? 'share of people prompts whose image shows a detected person' : ''].filter(Boolean).join(' · ');
+    setSpec(c, {type: 'line', h: 130, xkind: 'seen', series});
+  }
+}
+
+// ======================================================================================================
+// 2. optimisation
+const OPT = {w: 'ema', tSpan: 1};
+function valOf(rec, w) { const v = rec.val && rec.val[w]; return v && typeof v === 'object' ? v : null; }
+function renderVal() {
+  const box = $('#val');
+  const seg = (label, on, fn) => h('button', {type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: fn}, label);
+  $('#valf').replaceChildren(h('span', {}, 'Weights for the panels by source, people and timestep'), h('span', {class: 'seg'}, seg('EMA', OPT.w === 'ema', () => { OPT.w = 'ema'; renderVal(); }), seg('raw', OPT.w === 'raw', () => { OPT.w = 'raw'; renderVal(); })), runKeyLine());
+  const anyVal = RUNS.some(r => r.V.length);
+  // overall
+  let c = card(box, 'val', 'Validation loss', 'EMA weights (what gets sampled and shipped) and the raw weights. Early on the EMA lags: it still averages in the starting weights.');
+  if (!anyVal) { setSpec(c, null, 'No validation lines yet (the trainer writes `val` every --val-every steps).'); }
+  else {
+    const S = [];
+    for (const r of RUNS) for (const [w, cc] of [['ema', 's1'], ['raw', 's2']]) { const V = r.V.filter(o => valOf(o, w)); if (V.length) S.push({x: V.map(o => o.step), y: V.map(o => num(valOf(o, w).loss)), color: cc, dash: r.dash(), name: (w === 'ema' ? 'EMA' : 'raw') + (AB ? ' ' + r.tag : '')}); }
+    legend(c, [{name: 'EMA', color: 's1'}, {name: 'raw', color: 's2'}]);
+    const lv = S[0] && S[0].y[S[0].y.length - 1]; c.val.textContent = fin(lv) ? fmtNum(lv, 4) + ' ' + S[0].name : '';
+    setSpec(c, {type: 'line', series: S, aria: 'validation loss by step'});
+  }
+  // A/B: B against A at the steps both validated. Inputs are identical in both runs, so this is the reading of a paired test
+  if (AB && RUNS.length > 1) {
+    const [ra, rb] = RUNS, f2 = z => fin(z) ? (z >= 0 ? '+' : '') + (z * 100).toFixed(2) + '%' : '–';
+    c = card(box, 'valdiff', `Validation loss, ${rb.tag} against ${ra.tag}`, `Below zero: ${rb.tag} is lower (better). Both runs are scored on the same rows with the same noise, so a small steady gap is real for these seeds. Early points far off the scale are cut; the table has them.`);
+    const S = [];
+    for (const [w, cc] of [['ema', 's1'], ['raw', 's2']]) {
+      const A = new Map(ra.V.filter(o => valOf(o, w)).map(o => [o.step, num(valOf(o, w).loss)]));
+      const P = rb.V.filter(o => valOf(o, w) && A.get(o.step) > 0);
+      if (P.length) S.push({x: P.map(o => o.step), y: P.map(o => num(valOf(o, w).loss) / A.get(o.step) - 1), color: cc, name: w === 'ema' ? 'EMA' : 'raw'});
+    }
+    if (!S.length) { c.val.textContent = ''; setSpec(c, null, 'No validation step in common yet.'); }
+    else {
+      legend(c, [{name: 'EMA', color: 's1'}, {name: 'raw', color: 's2'}]);
+      const ys = S[0].y, late = S.flatMap(q => q.y.slice(Math.min(3, Math.max(0, q.y.length - 2)))).filter(fin).map(Math.abs);
+      const M = Math.max(1e-4, ...late) * 1.3;
+      c.val.textContent = f2(ys[ys.length - 1]) + ' EMA';
+      setSpec(c, {type: 'line', series: S, refs: [{y: 0, label: 'equal'}], ymin: -M, ymax: M, yfmt: v => (v * 100).toFixed(2) + '%', aria: 'relative difference of the validation loss between the two runs'});
+    }
+    c = card(box, 'valtdiff', `Validation loss per timestep, ${rb.tag} against ${ra.tag}`, `${OPT.w === 'ema' ? 'EMA' : 'Raw'} weights. Each cell is ${rb.tag}'s loss in one timestep bin relative to ${ra.tag}'s at the same step: blue means ${rb.tag} is lower (better) there, red higher. The largest early differences saturate the scale.`, {wide: true});
+    const TA = new Map(ra.V.filter(o => Array.isArray((valOf(o, OPT.w) || {}).t)).map(o => [o.step, valOf(o, OPT.w).t.map(num)]));
+    const PB = rb.V.filter(o => Array.isArray((valOf(o, OPT.w) || {}).t) && TA.has(o.step));
+    if (!PB.length) setSpec(c, null, 'No per-timestep validation losses in common yet.');
+    else { const nb = TA.get(PB[0].step).length; heatCard(c, PB.map(o => o.step), PB.map(o => { const a = TA.get(o.step), t = valOf(o, OPT.w).t; return a.map((b, k) => fin(num(t[k])) && b > 0 ? num(t[k]) / b - 1 : NaN); }), nb, 'val', ra.tag, 0.7); }
+  } else for (const k of ['valdiff', 'valtdiff']) CARDS.get(k)?.el.remove();
+  // by source
+  const srcs = [...new Set(RUNS.flatMap(r => r.V.flatMap(o => Object.keys((valOf(o, OPT.w) || {}).src || {}))))];
+  const wkeys = [...new Set(RUNS.flatMap(r => Object.keys((r.meta || {}).weights || {})))];
+  const srcOrder = [...wkeys.filter(s => srcs.includes(s)), ...srcs.filter(s => !wkeys.includes(s))];
+  c = card(box, 'valsrc', 'Validation loss by source', `${OPT.w === 'ema' ? 'EMA' : 'Raw'} weights. Sources differ in level (synthetic images are easier); watch whether one stops improving.`);
+  if (!srcOrder.length) setSpec(c, null, anyVal ? 'The validation lines have no per-source losses for these weights.' : 'No validation lines yet.');
+  else {
+    const S = []; srcOrder.slice(0, 8).forEach((s, i) => { for (const r of RUNS) { const V = r.V.filter(o => fin(num(((valOf(o, OPT.w) || {}).src || {})[s]))); S.push({x: V.map(o => o.step), y: V.map(o => num(valOf(o, OPT.w).src[s])), color: 's' + (i + 1), dash: r.dash(), name: s + (AB ? ' ' + r.tag : '')}); } });
+    legend(c, srcOrder.slice(0, 8).map((s, i) => ({name: s, color: 's' + (i + 1)}))); c.val.textContent = '';
+    setSpec(c, {type: 'line', series: S});
+  }
+  // people
+  c = card(box, 'valppl', 'Validation loss: people against the rest', `${OPT.w === 'ema' ? 'EMA' : 'Raw'} weights. Rows flagged as showing people, against all other rows.`);
+  const hasP = RUNS.some(r => r.V.some(o => fin(num((valOf(o, OPT.w) || {}).ppl))));
+  if (!hasP) setSpec(c, null, anyVal ? 'The validation lines have no ppl / noppl losses.' : 'No validation lines yet.');
+  else {
+    const S = []; for (const [k, nm, cc] of [['ppl', 'people', 's1'], ['noppl', 'the rest', 's2']]) for (const r of RUNS) { const V = r.V.filter(o => fin(num((valOf(o, OPT.w) || {})[k]))); S.push({x: V.map(o => o.step), y: V.map(o => num(valOf(o, OPT.w)[k])), color: cc, dash: r.dash(), name: nm + (AB ? ' ' + r.tag : '')}); }
+    legend(c, [{name: 'people', color: 's1'}, {name: 'the rest', color: 's2'}]);
+    setSpec(c, {type: 'line', series: S});
+  }
+  // timestep bins: change against the first validation
+  for (const r of RUNS) {
+    const id = 'valt' + (r.idx ? '-b' : '');
+    const cap = `${OPT.w === 'ema' ? 'EMA' : 'Raw'} weights. Each cell is the loss in one timestep bin relative to the first validation (step ${fmtInt((r.V[0] || {}).step)}): blue is lower (better), red higher. A row turning red while others turn blue means the model trades one end for the other.`;
+    c = card(box, id, 'Validation loss per timestep, change since the start' + (AB ? ` · ${r.tag}` : ''), cap, {wide: true});
+    const V = r.V.filter(o => Array.isArray((valOf(o, OPT.w) || {}).t));
+    if (V.length < 1) { setSpec(c, null, 'No per-timestep validation losses yet.'); continue; }
+    const base = valOf(V[0], OPT.w).t.map(num), nb = base.length;
+    const v = V.map(o => { const t = valOf(o, OPT.w).t; return base.map((b, k) => fin(num(t[k])) && b > 0 ? num(t[k]) / b - 1 : NaN); });
+    heatCard(c, V.map(o => o.step), v, nb, 'val');
+  }
+  for (const k of ['valt-b']) if (!AB) CARDS.get(k)?.el.remove();
+}
+function binLabels(n) { return Array.from({length: n}, (_, i) => `t ${(i / n).toFixed(1)}–${((i + 1) / n).toFixed(1)}`); }
+function heatCard(c, xs, v, nb, kind, vs = 'start', q = 0.98) {
+  const flat = v.flat().filter(fin).map(Math.abs).sort((a, b) => a - b);
+  const M = Math.max(vs === 'start' ? 0.01 : 0.001, quantile(flat, q) || 0.01), dp = M < 0.01 ? 2 : 1;
+  const labels = binLabels(nb); labels[0] = 'noisy end  ' + labels[0]; labels[nb - 1] = 'clean end  ' + labels[nb - 1];
+  setSpec(c, {type: 'heat', x: xs, v, rows: labels, rowH: 16, rowEvery: 1, color: z => divColor(z, M), vfmt: z => fin(z) ? (z >= 0 ? '+' : '') + (z * 100).toFixed(dp) + '% vs ' + vs : 'no data', rowTip: r => binLabels(nb)[r] + (r === 0 ? ' (t = 0 is pure noise)' : r === nb - 1 ? ' (t = 1 is the data)' : '')});
+  const lastV = v[v.length - 1] || [];
+  const fs = z => fin(z) ? (z >= 0 ? '+' : '') + (z * 100).toFixed(dp) + '%' : '–';
+  c.val.textContent = lastV.length ? `latest: noisy end ${fs(lastV[0])}, clean end ${fs(lastV[nb - 1])}` : '';
+  c.lg.replaceChildren(h('span', {class: 'scale'}, `${(M * 100).toFixed(dp)}% lower`, h('span', {class: 'gr', style: `background:linear-gradient(90deg, ${PAL.neg}, ${PAL.mid}, ${PAL.pos})`}), `${(M * 100).toFixed(dp)}% higher`));
+}
+const fmtSigned = z => fin(z) ? (z >= 0 ? '+' : '') + (z * 100).toFixed(1) + '%' : '–';
+function stepAxisRefs(run) { return run.E.filter(e => e.event === 'resume').map(e => ({x: e.step, label: 'resume'})); }
+function trainSeries(key, opt = {}) {
+  const S = [];
+  for (const r of RUNS) {
+    const T = r.T.filter(o => key in o);
+    const x = T.map(o => o.step), y = T.map(o => num(o[key]));
+    if (opt.smooth) {
+      const span = Math.max(1, Math.min(100, Math.round(y.length / 60)));
+      S.push({x, y, color: opt.color || 's1', alpha: 0.25, w: 1, dash: r.dash(), name: 'raw' + (AB ? ' ' + r.tag : ''), noScale: false});
+      S.push({x, y: smooth(y, span), color: opt.color || 's1', dash: r.dash(), exact: true, name: 'smoothed' + (AB ? ' ' + r.tag : '')});
+    } else S.push({x, y, color: opt.color || 's1', dash: r.dash(), name: (opt.name || key) + (AB ? ' ' + r.tag : '')});
+  }
+  return S;
+}
+function renderTrain() {
+  const box = $('#train');
+  const has = k => RUNS.some(r => r.T.some(o => k in o));
+  const lineCard = (key, title, cap, spec = {}, opt = {}) => {
+    const c = card(box, key, title, cap, opt);
+    if (!has(spec.k || key)) { setSpec(c, null, `No \`${spec.k || key}\` in the training lines.`); return c; }
+    const S = spec.series || trainSeries(spec.k || key, spec);
+    const last = RUNS[0].lastWith(spec.k || key);
+    c.val.textContent = last ? (spec.vfmt || fmtNum)(num(last[spec.k || key])) : '';
+    if (spec.smooth) legend(c, [{name: 'smoothed', color: 's1'}, {name: 'each log window', color: 's1', alpha: 0.3, w: 1}]);
+    setSpec(c, {type: 'line', robust: spec.robust !== false, series: S, refs: spec.refs, vrefs: RUNS[0] ? stepAxisRefs(RUNS[0]) : [], ylog: spec.ylog, zero: spec.zero, ymin: spec.ymin, ymax: spec.ymax, yfmt: spec.yfmt});
+    return c;
+  };
+  lineCard('loss', 'Training loss', 'The objective, mean of each log window. Its level depends on which timesteps the window drew; trust its trend over thousands of steps, not single wiggles.', {smooth: true});
+  lineCard('loss_mse', 'MSE part', 'Flow-matching velocity error, the main term.', {smooth: true});
+  lineCard('loss_cos', 'Cosine part', 'Direction error of the predicted velocity.', {smooth: true});
+  lineCard('loss_disp', 'Dispersive part', 'Keeps the representations of different images apart.', {smooth: true});
+  // training loss per timestep bin, relative to the first windows
+  for (const r of RUNS) {
+    const id = 'losst' + (r.idx ? '-b' : '');
+    const c = card(box, id, 'Training loss per timestep, change since the start' + (AB ? ` · ${r.tag}` : ''), 'Each bin conditions on t, so unlike the total it does not jump with the timestep draw; still noisier than validation. Smoothed over log windows, relative to the mean of the first 10.', {wide: true});
+    const T = r.T.filter(o => Array.isArray(o.loss_t));
+    if (T.length < 2) { setSpec(c, null, 'No `loss_t` in the training lines yet.'); continue; }
+    const nb = T[0].loss_t.length, first = T.slice(0, 10);
+    const base = Array.from({length: nb}, (_, k) => mean(first.map(o => num(o.loss_t[k]))));
+    const span = Math.max(1, Math.min(100, Math.round(T.length / 60)));
+    const rows = Array.from({length: nb}, (_, k) => smooth(T.map(o => num(o.loss_t[k])), span));
+    heatCard(c, T.map(o => o.step), T.map((_, i) => base.map((b, k) => fin(rows[k][i]) && b > 0 ? rows[k][i] / b - 1 : NaN)), nb, 'train');
+  }
+  if (!AB) CARDS.get('losst-b')?.el.remove();
+  lineCard('gnorm', 'Gradient norm', `Before clipping, mean of the window. Dotted: the clip value ${CLIP_AT}. Pinned at or above it means most steps are clipped.`, {refs: [{y: CLIP_AT, label: 'clip ' + CLIP_AT}], zero: true});
+  lineCard('clip_frac', 'Clipped steps', 'Share of the window\'s steps whose gradient was clipped. High outside warm-up: the learning rate is too high for this stage.', {ymin: 0, ymax: 1, ymaxSoft: false, robust: false, yfmt: v => pct(v), vfmt: v => pct(v)});
+  lineCard('lr', 'Learning rate', 'Warm-up, constant, then the linear decay to zero.', {robust: false, zero: true, yfmt: v => v === 0 ? '0' : v.toExponential(0).replace('e+', 'e'), vfmt: v => v.toExponential(2)});
+  renderHealth();
+}
+function renderHealth() {
+  const box = $('#health');
+  const groups = [...new Set(RUNS.flatMap(r => r.H.flatMap(o => Object.keys(o.health))))].sort((a, b) => ((GROUP_ORDER.indexOf(a) + 1 || 99) - (GROUP_ORDER.indexOf(b) + 1 || 99)) || a.localeCompare(b));
+  if (!groups.length) { box.replaceChildren(h('div', {class: 'empty'}, 'No `health` lines yet (written every --health-every steps).')); return; }
+  if (box.querySelector('.empty')) box.replaceChildren();
+  for (const [m, title, log] of [['upd', 'Update / weight, per step', true], ['dist', 'Distance from the initial weights', false], ['gnorm', 'Gradient norm per group', true]]) {
+    let row = document.getElementById('hrow-' + m);
+    if (!row) { row = h('div', {id: 'hrow-' + m}, h('h3', {class: 'sub', style: 'font-weight:500;color:var(--ink2);margin-top:8px'}, title), h('div', {class: 'grid small'})); box.append(row); }
+    const grid = row.querySelector('.grid');
+    const all = RUNS.flatMap(r => r.H.flatMap(o => groups.map(gname => num((o.health[gname] || {})[m])))).filter(v => fin(v) && (!log || v > 0)).sort((a, b) => a - b);
+    const lo = quantile(all, 0.005), hi = quantile(all, 0.995);
+    for (const gname of groups) {
+      const c = card(grid, `h-${m}-${gname}`, gname, '', {mini: true});
+      const S = RUNS.map(r => { const H = r.H.filter(o => fin(num((o.health[gname] || {})[m]))); return {x: H.map(o => o.step), y: H.map(o => num(o.health[gname][m])), color: 's1', dash: r.dash(), name: gname + (AB ? ' ' + r.tag : '')}; });
+      const lv = S[0].y[S[0].y.length - 1]; c.val.textContent = fmtNum(lv, 2);
+      setSpec(c, {type: 'line', h: 110, series: S, ylog: log, ymin: log ? lo : 0, ymax: hi, robust: false});
+    }
+  }
+}
+
+// ======================================================================================================
+// 3. the box
+const BOX = {win: 3600};
+function renderSpeed() {
+  const box = $('#speed');
+  // throughput
+  let c = card(box, 'ips', 'Images per second', 'Mean of each log window. Dotted: the expected rate and the ideal (one GPU\'s rate × GPUs).');
+  const m0 = (RUNS[0] || {}).meta || {};
+  if (!RUNS.some(r => r.T.some(o => 'ips' in o))) setSpec(c, null, 'No `ips` in the training lines.');
+  else {
+    const refs = [];
+    if (fin(num(m0.expected_ips))) refs.push({y: num(m0.expected_ips), label: 'expected ' + fmtInt(num(m0.expected_ips))});
+    if (fin(num(m0.single_gpu_ips)) && fin(num(m0.world))) refs.push({y: num(m0.single_gpu_ips) * num(m0.world), label: 'ideal ' + fmtInt(num(m0.single_gpu_ips) * num(m0.world)), noScale: false});
+    const l = RUNS[0].lastWith('ips'); c.val.textContent = l ? fmtInt(num(l.ips)) + ' img/s' : '';
+    setSpec(c, {type: 'line', series: trainSeries('ips', {name: 'img/s'}), refs, vrefs: stepAxisRefs(RUNS[0]), robust: true, yfmt: v => fmtInt(v)});
+  }
+  // per-rank stacked bars, latest window
+  c = card(box, 'ranks', 'Where each rank\'s step time goes, latest window', 'One bar per rank (one process per GPU). Every rank meets the others at the gradient sync inside forward + backward, so the totals match; the rank with a long wait or text segment is the one the others wait for, and they show it as a longer forward + backward.', {noTable: true});
+  const blocks = [];
+  let allKeys = [];
+  for (const r of RUNS) { const ph = phasesOf(r.lastWith('rank_ms')); if (ph) allKeys = [...new Set([...allKeys, ...ph.keys])]; }
+  allKeys.sort((a, b) => (PHASE_ORDER.indexOf(a) + 99 * (PHASE_ORDER.indexOf(a) < 0)) - (PHASE_ORDER.indexOf(b) + 99 * (PHASE_ORDER.indexOf(b) < 0)));
+  const pcol = k => 's' + (allKeys.indexOf(k) % 8 + 1);
+  let scale = 0;
+  for (const r of RUNS) { const ph = phasesOf(r.lastWith('rank_ms')); if (ph) scale = Math.max(scale, ...ph.ranks.map(x => x.total)); }
+  for (const r of RUNS) {
+    const rec = r.lastWith('rank_ms'), ph = phasesOf(rec); if (!ph) continue;
+    const med = median(ph.ranks.map(x => x.lag));
+    const grid = h('div', {class: 'bars'});
+    ph.ranks.forEach((x, i) => {
+      const lagging = x.lag - med > 10;
+      const segs = allKeys.map(k => {
+        const v = x[k]; if (!fin(v) || v <= 0) return null;
+        const seg = h('i', {style: `width:${v / scale * 100}%;background:${col(pcol(k))}`, tabindex: '0', 'aria-label': `rank ${i} ${PHASE_NAME[k] || k} ${fmtNum(v, 3)} ms`});
+        const tip = e => showTip(e.clientX ?? seg.getBoundingClientRect().left, e.clientY ?? seg.getBoundingClientRect().bottom, `rank ${i}, step ${fmtInt(rec.step)}`, allKeys.map(kk => ({color: pcol(kk), kind: 'rect', value: fmtNum(x[kk], 3) + ' ms', label: PHASE_NAME[kk] || kk})).concat([{value: fmtNum(x.total, 3) + ' ms', label: 'total'}]));
+        seg.addEventListener('pointermove', tip); seg.addEventListener('focus', () => { const b = seg.getBoundingClientRect(); tip({clientX: b.left, clientY: b.bottom}); }); seg.addEventListener('pointerleave', hideTip); seg.addEventListener('blur', hideTip);
+        return seg;
+      });
+      grid.append(h('span', {class: 'bl' + (lagging ? ' flag' : '')}, (AB ? r.tag + ' ' : '') + 'rank ' + i), h('div', {class: 'stack'}, segs), h('span', {class: 'bv'}, fmtInt(x.total) + ' ms' + (lagging ? ` · +${fmtInt(x.lag - med)} ms before forward` : '')));
+    });
+    blocks.push(h('div', {style: 'margin-bottom:8px'}, AB ? h('div', {class: 'cap'}, `${r.tag}: step ${fmtInt(rec.step)}`) : h('div', {class: 'cap'}, `step ${fmtInt(rec.step)}`), grid));
+  }
+  legend(c, allKeys.map(k => ({name: PHASE_NAME[k] || k, color: pcol(k), kind: 'rect'})));
+  if (!blocks.length) setSpec(c, null, 'No `rank_ms` in the training lines.');
+  else setSpec(c, {type: 'html', node: h('div', {}, blocks)});
+  // slowest rank over time
+  c = card(box, 'slow', 'Step time of the slowest rank', 'Per log window, ms. The lower line is the same step without the wait for a late rank (its data wait + text time beyond the median rank\'s): a gap is time all ranks lose to one. Both lines rising together with no gap points to the GPUs: a throttled card makes everyone\'s forward + backward longer. Dotted: the step time the expected throughput implies.');
+  const S = [];
+  for (const r of RUNS) {
+    const T = r.T.filter(o => phasesOf(o));
+    const P = T.map(phasesOf);
+    const slow = P.map(p => { let k = 0; p.ranks.forEach((x, i) => { if (x.lag > p.ranks[k].lag) k = i; }); return k; });
+    const tot = P.map(p => Math.max(...p.ranks.map(x => x.total)));
+    const loss = P.map(p => { const l = p.ranks.map(x => x.lag); return Math.max(...l) - median(l); });
+    S.push({x: T.map(o => o.step), y: tot, color: 's1', dash: r.dash(), name: 'slowest' + (AB ? ' ' + r.tag : ''), tipf: i => `step time${AB ? ' ' + r.tag : ''} · latest rank ${slow[i]}, ${fmtNum(loss[i], 2)} ms late`});
+    S.push({x: T.map(o => o.step), y: tot.map((v, i) => v - loss[i]), color: 's2', dash: r.dash(), name: 'without the late rank' + (AB ? ' ' + r.tag : '')});
+  }
+  if (!S.length || !S[0].x.length) setSpec(c, null, 'No `rank_ms` in the training lines.');
+  else {
+    const exp = num(m0.expected_ips), gbs = RUNS[0].gbs;
+    legend(c, [{name: 'step time', color: 's1'}, {name: 'without the wait for a late rank', color: 's2'}]);
+    c.val.textContent = fmtInt(S[0].y[S[0].y.length - 1]) + ' ms';
+    setSpec(c, {type: 'line', series: S, robust: true, refs: fin(exp) && fin(gbs) ? [{y: gbs / exp * 1000, label: 'expected ' + fmtInt(gbs / exp * 1000) + ' ms'}] : [], vrefs: stepAxisRefs(RUNS[0]), yfmt: v => fmtInt(v)});
+  }
+  // lag heatmap: wait + text per rank over time
+  for (const r of RUNS) {
+    const id = 'lag' + (r.idx ? '-b' : '');
+    const c2 = card(box, id, 'How late each rank starts its forward pass' + (AB ? ` · ${r.tag}` : ''), 'Its data wait + text encoder time minus the median rank\'s, ms. A dark row is a rank that starts late; the other ranks wait that long at the sync.', {wide: true});
+    const T = r.T.filter(o => phasesOf(o)); if (T.length < 2) { setSpec(c2, null, 'No `rank_ms` in the training lines.'); continue; }
+    const P = T.map(phasesOf), n = Math.max(...P.map(p => p.ranks.length));
+    const v = P.map(p => { const med = median(p.ranks.map(x => x.lag)); return Array.from({length: n}, (_, i) => p.ranks[i] ? Math.max(0, p.ranks[i].lag - med) : NaN); });
+    const M = Math.max(10, quantile(v.flat().filter(fin).sort((a, b) => a - b), 0.998));
+    setSpec(c2, {type: 'heat', x: T.map(o => o.step), v, rows: Array.from({length: n}, (_, i) => 'rank ' + i), rowH: 14, color: z => seqColor(z, M), vfmt: z => fin(z) ? fmtNum(z, 2) + ' ms later than the median rank' : 'no data'});
+    c2.lg.replaceChildren(h('span', {class: 'scale'}, 'on time', h('span', {class: 'gr', style: `background:linear-gradient(90deg, ${PAL.seqlo}, ${PAL.seqhi})`}), fmtInt(M) + ' ms late or more'));
+  }
+  if (!AB) CARDS.get('lag-b')?.el.remove();
+}
+function renderGPUs() {
+  const seg = (label, on, fn) => h('button', {type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: fn}, label);
+  $('#gpuf').replaceChildren(h('span', {}, 'Show the last'), h('span', {class: 'seg'}, [[900, '15 min'], [3600, '1 h'], [6 * 3600, '6 h'], [0, 'all']].map(([s, l]) => seg(l, BOX.win === s, () => { BOX.win = s; renderGPUs(); renderHost(); }))),
+    h('span', {}, AB ? 'x: time since each run\'s first GPU line (h:min)' : 'x: local time'), runKeyLine());
+  const box = $('#gpus');
+  const views = RUNS.map(r => ({r, v: r.gpuView()}));
+  const n = Math.max(0, ...views.map(x => x.v.gpus.length));
+  if (!n) {
+    const c = card(box, 'gpu-util', 'GPUs', '', {noTable: true});
+    setSpec(c, null, RUNS.map(r => `${r.name}/gpu.jsonl ${r.tails.gpu.missing ? 'does not exist: start scripts/gpumon.py on the box' : 'has no GPU lines yet'}`).join('; '));
+    return;
+  }
+  const rel = AB, t0s = views.map(x => { const ts = x.v.gpus.map(g => g.t[0]).filter(fin); return ts.length ? Math.min(...ts) : 0; });
+  const ends = views.map((x, i) => x.r.gpuT1 - (rel ? t0s[i] : 0));
+  const xmax = Math.max(...ends), xmin = BOX.win ? xmax - BOX.win : Math.min(...views.map((x, i) => Math.min(...x.v.gpus.map(g => g.t[0] ?? Infinity)) - (rel ? t0s[i] : 0)));
+  const gw = RUNS[0].gpus.length ? gpuWindow(RUNS[0], 60) : [];
+  const metrics = [
+    {id: 'util', title: 'Utilisation', cap: 'Share of time a kernel ran. 100% does not prove useful work: a card stuck in a sync also reads 100%; look at its power too.', k: 'util', min: 0, max: 100, fmt: v => fin(v) ? fmtInt(v) + '%' : '–'},
+    {id: 'power', title: 'Power against its limit', cap: 'Watts; dotted: the card\'s power limit. Training at full speed sits at the limit.', k: 'power', ref: 'power_limit', span: y => 0.3 * y, top: true, fmt: v => fin(v) ? fmtInt(v) + ' W' : '–'},
+    {id: 'temp', title: 'Temperature', cap: '°C. Cards slow themselves down from about 85-90 °C.', k: 'temp', span: () => 25, fmt: v => fin(v) ? fmtInt(v) + ' °C' : '–'},
+    {id: 'clock', title: 'Clock', cap: 'MHz. A card clearly below the others is throttled, and the whole step waits for it.', k: 'clock', span: y => 0.2 * y, fmt: v => fin(v) ? fmtInt(v) + ' MHz' : '–'},
+    {id: 'mem', title: 'Memory against total', cap: 'GiB in use; dotted: the card\'s total.', k: 'mem', ref: 'mem_total', min: 0, scale: 1 / 1024, fmt: v => fin(v) ? fmtNum(v, 3) + ' GiB' : '–'},
+    {id: 'thr', title: 'Throttle flags', cap: 'Spans where the driver reported a throttle reason.', flags: true},
+    {id: 'pcie', title: 'PCIe traffic', cap: 'MB/s, sent + received. Peaks during the gradient sync and checkpoint saves.', k: 'pcie', min: 0, fmt: v => fin(v) ? fmtK(v) + ' MB/s' : '–'},
+  ];
+  for (const M of metrics) {
+    const c = card(box, 'gpu-' + M.id, M.title, M.cap);
+    const rows = [];
+    let ymax = M.max ?? -Infinity, ymin = M.min ?? Infinity;
+    for (let g = 0; g < n; g++) {
+      const row = {label: 'GPU ' + g, series: [], refs: []};
+      for (const [vi, {r, v}] of views.entries()) {
+        const G = v.gpus[g]; if (!G) continue;
+        const off = rel ? t0s[vi] : 0, x = G.t.map(t => t - off);
+        if (M.flags) {
+          const segs = []; const thr = G.v.thr || [];
+          for (let i = 0; i < thr.length; i++) {
+            const rs = thr[i] ? thr[i].split(' ').filter(z => THR_KIND(z) !== 'benign') : [];
+            if (!rs.length) continue; const kind = rs.some(z => THR_KIND(z) === 'thermal') ? 'thermal' : rs.some(z => THR_KIND(z) === 'power') ? 'power' : 'other';
+            const last = segs[segs.length - 1];
+            if (last && last.kind === kind && x[i] - last.b <= GPU_BIN * 1.5) last.b = x[i] + GPU_BIN; else segs.push({a: x[i], b: x[i] + GPU_BIN, kind, label: rs.join(', '), color: kind === 'thermal' ? 'serious' : kind === 'power' ? 'mute' : 'warn'});
+          }
+          row.segs = (row.segs || []).concat(segs);
+          const lastThr = r.gpus[g] && r.gpus[g].last ? String(r.gpus[g].last.throttle || '') : '';
+          if (vi === 0) { const ks = [...new Set(lastThr.split(/[,;| ]+/).filter(Boolean).map(THR_KIND).filter(k => k !== 'benign'))]; row.now = ks.length ? ks.map(k => k === 'power' ? 'power cap' : k).join(', ') : 'none'; }
+          if (vi === 0 && gw[g] && [...gw[g].thr].some(z => THR_KIND(z) === 'thermal')) row.flag = true;
+          continue;
+        }
+        let y = M.k === 'pcie' ? G.t.map((_, i) => (fin(G.v.pcie_tx?.[i]) || fin(G.v.pcie_rx?.[i])) ? (num(G.v.pcie_tx?.[i]) || 0) + (num(G.v.pcie_rx?.[i]) || 0) : NaN) : (G.v[M.k] || []).slice();
+        if (M.scale) y = y.map(z => z * M.scale);
+        row.series.push({x, y, dash: r.dash(), color: 's1', name: AB ? r.tag : ''});
+        if (M.ref && G.v[M.ref]) { const ry = G.v[M.ref].map(z => z * (M.scale || 1)); row.refs.push({x, y: ry}); for (const z of ry) if (fin(z)) ymax = Math.max(ymax, z * 1.04); }
+        const lo = lowerBound(x, xmin);
+        for (let i = lo; i < y.length; i++) if (fin(y[i])) { if (M.max == null) ymax = Math.max(ymax, y[i]); if (M.min == null) ymin = Math.min(ymin, y[i]); }
+        if (vi === 0) { const lv = r.gpus[g].last, raw = M.k === 'pcie' ? (num(lv.pcie_tx) || 0) + (num(lv.pcie_rx) || 0) : num(lv[M.k]) * (M.scale || 1); row.now = M.fmt(raw); }
+      }
+      if (gw[g] && !M.flags) {
+        const med = median(gw.map(z => z[M.k === 'pcie' ? 'util' : M.k === 'mem' ? 'mem' : M.k]));
+        if (M.k === 'util' && gw[g].util < 85 && med > 95) row.flag = true;
+        if ((M.k === 'clock' || M.k === 'power') && gw[g][M.k] < 0.93 * median(gw.map(z => z[M.k]))) row.flag = true;
+        if (M.k === 'temp' && gw[g].temp >= 85) row.flag = true;
+      }
+      rows.push(row);
+    }
+    if (!fin(ymin)) ymin = 0; if (!fin(ymax) || ymax <= ymin) ymax = ymin + 1;
+    if (M.span && ymax - ymin < M.span(ymax)) { const need = M.span(ymax); if (M.top) ymin = ymax - need; else { const mid = (ymax + ymin) / 2; ymin = mid - need / 2; ymax = mid + need / 2; } }
+    if (M.flags) {
+      legend(c, [{name: 'thermal or hardware slowdown', color: 'serious', kind: 'rect'}, {name: 'power cap', color: 'mute', kind: 'rect'}, {name: 'other', color: 'warn', kind: 'rect'}]);
+    } else if (M.ref) legend(c, [{name: 'per card', color: 's1'}, {name: 'limit', color: 'ink2', w: 1, dash: true}]);
+    if (!M.flags) c.capEl.textContent = M.cap + ` Each row spans ${M.fmt(ymin)} to ${M.fmt(ymax)}.`;
+    setSpec(c, {type: 'strips', rows, xmin, xmax, xkind: rel ? 'rel' : 'time', ymin, ymax, yfmt: M.fmt || (v => v), gap: GPU_BIN * 3, rowH: n > 8 ? 22 : 30});
+  }
+}
+function renderHost() {
+  const box = $('#host');
+  const has = RUNS.some(r => r.host.t.length || r.host.acc);
+  const defs = [['host-load', 'CPU load', '1-minute load; dotted: the number of CPUs.', 'load1', 'cpus', v => fmtNum(v, 3)],
+    ['host-ram', 'RAM used', 'GB; dotted: the total.', 'ram_used_gb', 'ram_total_gb', v => fmtNum(v, 3) + ' GB'],
+    ['host-cache', 'Page cache', 'GB of files the kernel keeps in RAM: the latent shards being read.', 'page_cache_gb', null, v => fmtNum(v, 3) + ' GB'],
+    ['host-disk', 'Disk reads', 'MB/s. High while the page cache is still filling; falls once the shards are cached.', 'disk_read_mb_s', null, v => fmtNum(v, 3) + ' MB/s']];
+  for (const [id, title, cap, k, ref, f] of defs) {
+    const c = card(box, id, title, cap, {mini: false});
+    if (!has) { setSpec(c, null, 'No host lines in gpu.jsonl.'); continue; }
+    const S = [], refs = [];
+    let xmax = -Infinity, xmin;
+    const vs = RUNS.map(r => { const v = r.host.view(); const t0 = AB ? (v.t[0] || 0) : 0; return {r, v, t0}; });
+    for (const {r, v, t0} of vs) {
+      const x = v.t.map(t => t - t0); xmax = Math.max(xmax, x[x.length - 1] ?? -Infinity);
+      S.push({x, y: (v.v[k] || []).slice(), color: 's1', dash: r.dash(), name: AB ? r.tag : title});
+      if (ref && v.v[ref]) { const rv = median(v.v[ref]); if (fin(rv)) refs.push({y: rv, label: f(rv)}); }
+    }
+    xmin = BOX.win ? xmax - BOX.win : undefined;
+    const hl = RUNS[0].hostLast; c.val.textContent = hl ? f(num(hl[k])) : '';
+    setSpec(c, {type: 'line', h: 130, xkind: AB ? 'rel' : 'time', series: S, refs: refs.slice(0, 1), xmin, xmax: fin(xmax) ? xmax : undefined, zero: true, gap: GPU_BIN * 3, yfmt: v => fmtNum(v, 3)});
+  }
+}
+
+// ======================================================================================================
+// 4. data
+const DATA = {n: 50};
+function dataMix(run, n) {
+  const T = run.T.filter(o => o.data && typeof o.data === 'object').slice(-n);
+  if (!T.length) return null;
+  const acc = {src: {}, bucket: {}, mode: {}};
+  for (const o of T) for (const g of ['src', 'bucket', 'mode']) for (const [k, v] of Object.entries(o.data[g] || {})) { if (fin(num(v))) (acc[g][k] = acc[g][k] || []).push(num(v)); }
+  const out = {n: T.length, from: T[0].step, to: T[T.length - 1].step};
+  for (const g of ['src', 'bucket', 'mode']) out[g] = Object.fromEntries(Object.entries(acc[g]).map(([k, a]) => [k, a.reduce((s, x) => s + x, 0) / T.length]));
+  out.tok = mean(T.map(o => num(o.data.tok))); out.ppl = mean(T.map(o => num(o.data.ppl)));
+  return out;
+}
+function configured(run, g) {
+  const m = run.meta || {};
+  if (g === 'src') return m.weights || null;
+  if (g === 'mode' && fin(num(m.cfg_drop)) && fin(num(m.p_long))) return {empty: num(m.cfg_drop), long: num(m.p_long), short: 1 - num(m.cfg_drop) - num(m.p_long)};
+  return null;
+}
+function renderData() {
+  const seg = (label, on, fn) => h('button', {type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: fn}, label);
+  $('#dataf').replaceChildren(h('span', {}, 'Bars average the last'), h('span', {class: 'seg'}, [[50, '50 windows'], [500, '500'], [1e9, 'whole run']].map(([v, l]) => seg(l, DATA.n === v, () => { DATA.n = v; renderData(); }))), runKeyLine());
+  const box = $('#data');
+  const mixes = RUNS.map(r => ({r, d: dataMix(r, DATA.n)}));
+  const defs = [['src', 'Sources', 'Share of rows from each source. Tick: the configured weight.'],
+    ['mode', 'Caption modes', 'Empty (for classifier-free guidance), long and short captions. Ticks: cfg_drop, p_long and the rest.'],
+    ['bucket', 'Aspect buckets', 'Share of batches per bucket. No configured target: the bucket draw follows the row counts.']];
+  for (const [g, title, cap] of defs) {
+    const c = card(box, 'data-' + g, title, cap, {noTable: true});
+    if (!mixes.some(x => x.d)) { setSpec(c, null, 'No `data` in the training lines.'); continue; }
+    const keys = [...new Set(mixes.flatMap(x => [...Object.keys(configured(x.r, g) || {}), ...Object.keys(x.d ? x.d[g] : {})]))];
+    const scale = Math.max(0.01, ...mixes.flatMap(x => keys.map(k => Math.max((x.d && x.d[g][k]) || 0, num((configured(x.r, g) || {})[k]) || 0)))) * 1.08;
+    const grid = h('div', {class: 'bars'});
+    for (const k of keys) for (const {r, d} of mixes) {
+      const obs = d ? d[g][k] || 0 : NaN, cf = num((configured(r, g) || {})[k]);
+      const off = fin(cf) && Math.abs(obs - cf) > 0.05;
+      grid.append(h('span', {class: 'bl' + (off ? ' flag' : '')}, (AB ? r.tag + ' ' : '') + k),
+        h('div', {class: 'track'}, h('i', {class: 'share', style: `width:${obs / scale * 100}%`}), fin(cf) ? h('i', {class: 'tick', style: `left:calc(${cf / scale * 100}% - 1px)`, title: 'configured ' + pct(cf, 1)}) : null),
+        h('span', {class: 'bv'}, pct(obs, 1) + (fin(cf) ? ` · set ${pct(cf, 0)}` : '')));
+    }
+    const d0 = mixes.find(x => x.d).d;
+    c.val.textContent = `steps ${fmtK(d0.from)}–${fmtK(d0.to)}`;
+    legend(c, [{name: 'observed', color: 's1', kind: 'rect'}, ...(g !== 'bucket' ? [{name: 'configured', color: 'ink', kind: 'rect'}] : [])]);
+    setSpec(c, {type: 'html', node: grid});
+  }
+  // source shares over time against the configured weights
+  let c = card(box, 'data-srct', 'Source shares over time', 'Smoothed over log windows; dotted: configured weights.');
+  const srcs = [...new Set(RUNS.flatMap(r => [...Object.keys((r.meta || {}).weights || {}), ...r.T.flatMap(o => Object.keys((o.data || {}).src || {}))]))].slice(0, 8);
+  if (!srcs.length) setSpec(c, null, 'No `data.src` in the training lines.');
+  else {
+    const S = []; srcs.forEach((s, i) => { for (const r of RUNS) { const T = r.T.filter(o => o.data && o.data.src); const y = T.map(o => num(o.data.src[s]) || 0); S.push({x: T.map(o => o.step), y: smooth(y, Math.max(1, Math.min(50, Math.round(y.length / 40)))), color: 's' + (i + 1), dash: r.dash(), name: s + (AB ? ' ' + r.tag : '')}); } });
+    const w = (RUNS[0].meta || {}).weights || {};
+    legend(c, srcs.map((s, i) => ({name: s, color: 's' + (i + 1)})));
+    setSpec(c, {type: 'line', series: S, zero: true, refs: Object.entries(w).map(([s, v]) => ({y: num(v), label: s + ' ' + pct(num(v))})), yfmt: v => pct(v)});
+  }
+  for (const [k, title, cap, f] of [['tok', 'Caption length', 'Mean caption tokens per row (empty captions count as 0).', v => fmtNum(v, 3)], ['ppl', 'Rows showing people', 'Share of rows flagged as people.', v => pct(v, 1)]]) {
+    c = card(box, 'data-' + k, title, cap);
+    const S = RUNS.map(r => { const T = r.T.filter(o => o.data && fin(num(o.data[k]))); const y = T.map(o => num(o.data[k])); return {x: T.map(o => o.step), y: smooth(y, Math.max(1, Math.min(50, Math.round(y.length / 40)))), color: 's1', dash: r.dash(), name: title + (AB ? ' ' + r.tag : '')}; });
+    if (!S.some(s => s.x.length)) { setSpec(c, null, `No \`data.${k}\` in the training lines.`); continue; }
+    const d0 = mixes[0].d; c.val.textContent = d0 ? f(d0[k]) : '';
+    setSpec(c, {type: 'line', series: S, robust: true, zero: k === 'ppl', yfmt: f});
+  }
+}
+
+// ======================================================================================================
+// 5. symptoms
+const SYMPTOMS = [
+  ['The freshness light is amber or red', 'No log line for a while. A minute is normal while the filmstrip is sampled or a checkpoint saves. Several minutes while the GPUs still report work means a hang; if no answer comes from the server at all, the page (or the network) lost it, not the run.'],
+  ['Every GPU at 100% utilisation but far below its power limit, and no new log lines', 'The ranks are stuck in a collective (one rank died or took another path). It does not recover; restart from the last checkpoint.'],
+  ['One GPU well under 100% utilisation while the others are busy', 'That rank waits: for its data, or for the others at the sync. Its row in the step-time bars tells which.'],
+  ['One rank with a long wait or text segment, the others with a longer forward + backward', 'All ranks\' steps take as long as the slowest rank\'s, so one slow rank slows all eight. The others spend the difference waiting inside the gradient sync.'],
+  ['Wait above a few ms', 'The data thread cannot keep up: reading latents, picking captions or tokenizing. Check host CPU load and disk reads; a cold page cache reads from disk until the shards are cached.'],
+  ['Power under the limit with a throttle flag, a lower clock than the others, high temperature', 'Thermal or hardware capping: the card runs slower, and because every step waits for it, so do the other seven.'],
+  ['Power at the limit with a power-cap flag', 'The host caps the cards\' power (on one host: 420 W). Clocks drop a little; this is the box\'s normal state, not a fault.'],
+  ['Images per second below the expected rate', 'Look at the step-time bars first (wait, text, a slow rank), then the GPU clocks and throttle flags.'],
+  ['Gradient norm pinned at the clip value with a high clipped share', 'The learning rate is too high for this stage. Normal for a short while in warm-up.'],
+  ['Loss or gradient norm becomes NaN', 'The run diverged. Resume from a checkpoint before it with a lower learning rate.'],
+  ['Validation loss rising at the noisy end while falling at the clean end', 'The timestep shift is trading structure (composition, layout: decided at the noisy end) for detail (texture: the clean end). Check the filmstrip for layouts getting worse.'],
+  ['EMA validation behind raw early on', 'The average has not caught up yet: with decay 0.9999 it averages over about 10k steps, so it still holds the starting weights.'],
+  ['Training loss jumps between windows', 'The window drew different timesteps or a different bucket. Read the validation loss and the per-timestep bins instead.'],
+  ['Update/weight of one group far above the others, or climbing', 'That group\'s weights move fastest; if its distance from the start keeps growing much faster than the others, it may be drifting (common culprits: modulation and output layers).'],
+  ['Observed source or caption shares away from the ticks', 'The sampler does not draw what was configured: check the weights in the settings and the row counts per source.'],
+];
+function renderSymptoms() { $('#sym').replaceChildren(...SYMPTOMS.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])); }
+function renderFoot() {
+  const rows = RUNS.flatMap(r => Object.entries(r.tails).map(([k, t]) => {
+    const st = t.missing ? 'missing' : t.err ? t.err : t.okAt ? `${(t.size || t.off) >= 1e6 ? fmtNum((t.size || t.off) / 1e6, 3) + ' MB' : fmtK(t.size || t.off) + ' B'}, ${t.range ? 'reading new bytes only' : t.range === false ? 'server ignores Range: whole file every ' + fmtDur(Math.max(POLL, t.size / 1e6 * 1000, t.dur * 8) / 1000) : ''}` : '…';
+    return h('div', {}, h('code', {}, r.dir + k + '.jsonl'), ' ', st);
+  }));
+  $('#foot').replaceChildren(h('div', {}, `Polls every ${POLL / 1000} s while the page is visible. `, RUNS.some(r => Object.values(r.tails).some(t => t.range === false)) ? 'This server does not support Range requests, so big files come in full and are polled less often; scripts/serve_runs.py sends only the new bytes.' : ''), ...rows);
+}
+
+// ======================================================================================================
+// main loop
+const DONE = {};
+function render(all) {
+  renderTop(); renderAttention(); renderKPIs(); renderFoot();
+  const v = k => RUNS.map(r => r.ver[k]).join(',');
+  const sig = {meta: v('meta'), m: v('m') + v('meta'), g: v('g') + BOX.win, s: v('s') + v('meta') + v('m'), f: v('f')};
+  if (all || DONE.meta !== sig.meta) { renderCfg(); DONE.meta = sig.meta; }
+  if (all || DONE.f !== sig.f) { renderFilm(); DONE.f = sig.f; }
+  if (all || DONE.s !== sig.s) { renderScores(); DONE.s = sig.s; }
+  if (all || DONE.m !== sig.m) { renderVal(); renderTrain(); renderSpeed(); renderData(); DONE.m = sig.m; }
+  if (all || DONE.g !== sig.g) { renderGPUs(); renderHost(); DONE.g = sig.g; }
+}
+let busy = false;
+async function tick(force) {
+  if (busy) return; busy = true;
+  try { if (!document.hidden || force) for (const r of RUNS) await r.poll(force); render(); }
+  catch (e) { console.error(e); }
+  finally { busy = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !STATIC) tick(); });
+function renderPick() {      // published mode: choose the run, and a second one to compare it with
+  if (!PUB) return;
+  const sel = (cur, none) => h('select', {'aria-label': none ? 'Compare with' : 'Run'}, none ? h('option', {value: ''}, 'no comparison') : null,
+    PUB.map(r => h('option', {value: r.name, selected: r.name === cur ? '' : null}, r.label || r.name)));
+  const a = sel(RUN_NAMES[0]), b = sel(RUN_NAMES[1], true);
+  const go = () => { const names = [a.value, b.value].filter((n, i, all) => n && all.indexOf(n) === i);
+    try { sessionStorage.setItem('monitor-runs', names.join(',')); } catch (e) {}
+    const hsh = '#run-' + names.join('-vs-'); if (location.hash === hsh) location.reload(); else location.hash = hsh; };
+  a.onchange = b.onchange = go;
+  $('#pick').replaceChildren(h('span', {}, 'show'), a, h('span', {}, 'against'), b);
+}
+setInterval(() => { renderTop(); }, 1000);
+readPalette(); applyTheme(); renderSymptoms(); renderPick();
+if (!RUNS.length) render(true);
+else tick(true).then(() => { if (!STATIC) setInterval(tick, POLL); });
+let filmW = 0;
+new ResizeObserver(() => { const w = $('#film').clientWidth; if (Math.abs(w - filmW) > 40) { filmW = w; renderFilm(true); } }).observe($('#filmcard'));
+</script>
+</body>
+</html>
