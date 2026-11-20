@@ -23,6 +23,25 @@ Bucket assignment (real = coco, pexels; synthetic = flux), aspect a = w/h, crop(
 - pexels2 (the gated `animetimm/pexels-tagger-v0-w640-ws-full` tars, 2.8M at 640 px): ids already in photo-concept-bucket are skipped; long = i1 Qwen3-VL captions by Pexels id, short = first sentence of one of them; rows without an i1 caption are skipped; `src` is "pexels" so it shares that source weight.
 - val: the first 1000 successfully ingested rows of each source are flagged val (spread over buckets naturally). Never train on val rows.
 
+## 512 px cache (`ingest ... --res 512`)
+Same layout and row keys as above, plus:
+```
+meta.json               + "res": 512, "buckets": {"1_1":[512,512],"4_3":[576,448],"3_4":[448,576],"3_2":[640,416],"2_3":[416,640]},
+                          "weights": {"pexels":0.37,"megalith":0.18,"ccby":0.18,"openimages":0.09,"coco":0.03,"flux":0.15},
+                          "val_per_source": 500, "latent_mean"/"latent_std": [32] measured on this cache (information only),
+                          "latent_vs_stats": how far they are from stats.json, "stats_file_sha256", "ingest": per-source counts
+stats.json              byte copy of the pretrained 256 px model's stats.json (the fine-tune keeps its whitening)
+rows.jsonl              + "long_tok": [[int,...], ...] aligned with "long": per caption, the flan-t5-base token count of each
+                          sentence (text.sentence_tokens(tok, text.split_sentences(caption)), no EOS)
+                        + "ppl": true|false  people rule (a person word in the first two sentences of long[0], negations
+                          removed); always false for flux. src is one of pexels, megalith, ccby, openimages, coco, flux.
+```
+- Buckets: the 256 rule on the same aspect ratios; an image may be upscaled at most 1.08x to cover its bucket, else the other
+  buckets with crop <= 0.36 are tried by increasing crop, else it is dropped (counted as `small` in meta.json "ingest").
+- val: the first 500 rows of each source (split evenly over parts when ingested in parts).
+- Encode: FLUX.2 AE posterior mean, stored fp16; `scripts/ingest512.sh` runs the AE with bf16 weights (`--ae-dtype bf16`,
+  progress.json records it per source).
+
 ## Training sampling
 Source weights w = {pexels: .60, flux: .25, coco: .15}. Draw a bucket b with P(b) = sum_s w_s P(b|s) (P(b|s) from row counts); within the batch draw each row's source with P(s|b) proportional to w_s P(b|s), then a uniform non-val row of that source in that bucket.
 Caption per row: 10% empty, 50% random `long` (T5, max 128 tokens), 40% random `short` (max 48 tokens); long and short encoded as separate sub-batches padded to their own longest.

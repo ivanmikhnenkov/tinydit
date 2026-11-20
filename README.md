@@ -161,6 +161,25 @@ Twenty real rows of every candidate were inspected before choosing (`scripts/hfp
 - **Held out**: the first 1,000 rows of each source are never trained on; they give the validation loss,
   the unseen-caption grids and the FID references. `prompts/novel.txt` holds hand-written compositions.
 
+### 512 px stage
+
+One million images, every one with its bytes hosted on Hugging Face; buckets are the 256 ones doubled
+(512×512, 576×448, 448×576, 640×416, 416×640), an image is enlarged at most 1.08× to fill its bucket.
+
+| source | images | weight | selection | long / short captions |
+|---|---|---|---|---|
+| Pexels, gated HF copy `animetimm/pexels-tagger-v0-w640-ws-full` | 370k | 37% | people and other photos 70:30 | i1 Qwen3-VL caption1 / CogVLM or its first sentence |
+| Megalith-10M (public domain, CC0): `moondream/megalith-mdqa` | 180k | 18% | random | i1 Qwen3-VL caption1 / Moondream |
+| CommonCatalog CC-BY: `data-archetype/commoncatalog_cc_by_3m_1024` | 180k | 18% | people 70:30 | Gemma caption / its first sentence |
+| Open Images V7: `Fhrozen/openimages-narratives-v2` | 90k | 9% | people 70:30; no engravings, drawings, illustrations, paintings | Qwen3-VL / its first sentence |
+| COCO 2017 train, licence BY, BY-SA or no known restrictions | 30k | 3% | all 30.8k permissive images | GPT-4V / the 5 human captions |
+| FLUX-Reason-6M Aesthetics, clarity and structure ≥ 9 | 150k | 15% | captions that name no person | as above |
+
+"People" is a person word in the first two sentences of the long caption (stored per row as `ppl`), so
+every person in training is a real photograph. Rows also carry `long_tok`, the T5 token count of every
+sentence of every long caption, so the loader can pick whole sentences up to the token budget. The cache
+keeps the pretrained model's `stats.json`. Layout: `notes/CONTRACTS.md`.
+
 ## Evaluation (dashboard)
 
 | what | cadence |
@@ -201,6 +220,18 @@ docker/run.sh exec 'python -m tinydit.sample --ckpt out/runs/run1/ema_0100000.sa
 `playground.html` at http://localhost:7181/: generate from any prompt with the newest EMA snapshot, watch
 the intermediate states and predictions along the sampling schedule, and inspect cross-attention per word
 (including the learned null slots) and the register tokens, per block and per step.
+
+The 512 px cache on one machine with N GPUs (each source split into N parts, decode in a process pool,
+resumable, shards deleted after use); the gated Pexels tars go into `$SHARDS/pexels/` first:
+
+```bash
+MODELS=out/models SHARDS=out/shards scripts/ingest512.sh out/cache/run512 8      # then merge and check
+python scripts/cache_samples.py --cache out/cache/run512 --n 300 --out out/viewer --models out/models
+```
+
+The launcher encodes with bf16 AE weights (`AE_DTYPE=bf16`): about twice as fast as fp32 weights under
+autocast, with the same reconstruction PSNR (33.22 dB on 48 test images, latents within 0.85% rms). A stop
+(SIGTERM or Ctrl-C) checkpoints every lane; the same command resumes.
 
 `scripts/launch_run1.sh` waits for the ingests, merges, checks and starts the run; `scripts/append_pexels2.sh`
 adds a source that finished later (`merge --append`, whitening statistics untouched) and resumes from
