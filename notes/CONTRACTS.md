@@ -28,6 +28,7 @@ Source weights w = {pexels: .60, flux: .25, coco: .15}. Draw a bucket b with P(b
 Caption per row: 10% empty, 50% random `long` (T5, max 128 tokens), 40% random `short` (max 48 tokens); long and short encoded as separate sub-batches padded to their own longest.
 
 ## metrics.jsonl keys (train.py writes, dashboard.html reads)
+(run 1 at 256 px. The trainer now writes the run files in RUNFILES.md; the cache may also carry `res`, `weights` in meta.json and `long_tok`, `ppl` per row.)
 Every log interval: step, loss, loss_mse, loss_cos, loss_disp, lr, gnorm, ips, secs, bucket ("1_1"...), tokens
 Every val interval: step, val_loss, val_loss_coco, val_loss_pexels, val_loss_flux
 Every sample interval: step, sample="samples/<step>.png"

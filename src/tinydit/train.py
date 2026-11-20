@@ -90,13 +90,13 @@ def group_of(name):
     return {"attn": "self_attn", "n1": "self_attn", "cross": "cross_attn", "n2": "cross_attn", "ff": "mlp", "n3": "mlp"}[name.split(".")[2]]
 
 
-def film_prompts(path):
-    """prompts/film512.tsv: category, WxH, seed, prompt per line."""
+def film_prompts(path, res):
+    """prompts/film512.tsv: category, WxH at 512 px, seed, prompt per line; shapes scaled to the cache's resolution."""
     out = []
     for line in open(path):
         if not line.strip() or line.startswith("#"): continue
         cat, wh, seed, text = line.rstrip("\n").split("\t")[:4]
-        w, h = (int(x) for x in wh.split("x"))
+        w, h = (16 * round(int(x) * res / 512 / 16) for x in wh.split("x"))
         out.append({"i": len(out), "cat": cat, "w": w, "h": h, "seed": int(seed), "text": text})
     return out
 
@@ -203,7 +203,7 @@ def main():
         print("  DDP: no scoring in the loop; score EMA snapshots with tinydit.evalckpt", flush=True); a.eval_every = 0
     VAL = C.fixed_val(a.val_n) if a.val_every else []
     vsrc = sorted({x["src"] for x in VAL}); vppl = C.has_ppl
-    FILM = film_prompts(a.film) if a.film_every else []
+    FILM = film_prompts(a.film, C.res) if a.film_every else []
     null_ctx, null_msk = C.null()
 
     # ---- rank 0: run files ----------------------------------------------------------------------------------
