@@ -107,7 +107,7 @@ def main():
     p.add_argument("--cache", required=True); p.add_argument("--models", default="out/models")
     p.add_argument("--metric-models", default=metrics.MODELS, help="CLIP, PickScore, HPSv2, Inception, DINOv2, detector")
     p.add_argument("--run-dir", default=None, help="the run's directory (meta.json, eval_prompts.json); default: the ckpt's")
-    p.add_argument("--out", default=None, help="where evals/ and metrics.jsonl go; default: the run directory")
+    p.add_argument("--out", default=None, help="where evals/ and scores.jsonl go; default: the run directory")
     p.add_argument("--no-fid", action="store_true", help="skip FID, FD-DINOv2 and object accuracy")
     a = p.parse_args()
     run = a.run_dir or os.path.dirname(os.path.abspath(a.ckpt)); out = a.out or run

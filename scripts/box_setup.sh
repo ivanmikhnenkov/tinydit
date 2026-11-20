@@ -2,7 +2,8 @@
 # scripts/box_setup.sh [models dir]: what the pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime image needs before
 # training, run once from the repo root:
 #   - gcc: torch.compile (inductor/triton) builds small C helpers and fails without a compiler;
-#   - the Python packages the image lacks;
+#   - the Python packages the image lacks (open_clip and pytorch-fid only for scoring snapshots with tinydit.evalckpt,
+#     whose models come from `python scripts/fetch_metric_models.py`);
 #   - the frozen models: flan-t5-base (text encoder), the FLUX.2 autoencoder and the 256 px TinyDiT weights,
 #     into <models dir> (default out/models), laid out as train.py expects (t5/, flux2/, tinydit256/).
 # The training cache (out/cache/<name>/, notes/CONTRACTS.md) comes separately.
@@ -10,7 +11,7 @@ set -eu
 M=${1:-out/models}
 apt-get update -qq >/dev/null && apt-get install -y -qq gcc rsync curl >/dev/null
 pip install -q --break-system-packages "transformers>=4.57" "diffusers>=0.36" "safetensors>=0.5" "sentencepiece>=0.2" \
-    "pillow>=11" "scipy>=1.11"
+    "pillow>=11" "scipy>=1.11" "open_clip_torch>=2.24" "pytorch-fid>=0.3"
 g() { [ -s "$2" ] || curl -sL --fail --retry 3 -o "$2" "$1"; }
 mkdir -p $M/t5 $M/flux2 $M/tinydit256
 T5=https://huggingface.co/google/flan-t5-base/resolve/main
