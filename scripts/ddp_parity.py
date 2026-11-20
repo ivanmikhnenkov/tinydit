@@ -9,6 +9,7 @@ rank's B into micro-batches with no_sync() on all but the last, as train.py --ac
     torchrun --nproc-per-node 2 scripts/ddp_parity.py                                 # CPU, gloo, tiny model
     DDP_BACKEND=gloo torchrun --nproc-per-node 2 scripts/ddp_parity.py --device cuda  # two ranks on one GPU
     torchrun --nproc-per-node 2 scripts/ddp_parity.py --device cuda                   # two GPUs, nccl
+    torchrun --nproc-per-node 8 scripts/ddp_parity.py --device cuda --compile --grad-bf16  # bf16 all-reduce: nccl only
 fp32, no autocast. --compile compiles both sides (expect a looser match: the DDP graph is split at its buckets).
 """
 from __future__ import annotations
@@ -27,6 +28,7 @@ def main():
     p.add_argument("--grid", type=int, default=8, help="latent side"); p.add_argument("--steps", type=int, default=3)
     p.add_argument("--dim", type=int, default=64); p.add_argument("--depth", type=int, default=6); p.add_argument("--heads", type=int, default=2)
     p.add_argument("--lr", type=float, default=1e-3); p.add_argument("--compile", action="store_true")
+    p.add_argument("--grad-bf16", action="store_true", help="all-reduce in bf16, as train.py --grad-bf16")
     a = p.parse_args()
     cuda = a.device == "cuda"
     local = int(os.environ["LOCAL_RANK"])
@@ -45,7 +47,8 @@ def main():
     init = m0.to(dev).state_dict()
     if rank == 0:
         print(f"ddp parity: {world} ranks x B {B} against one process on {N}, {dev.type} fp32, backend {backend}, "
-              f"{'compiled' if a.compile else 'eager'}, model dim {a.dim} depth {a.depth}", flush=True)
+              f"{'compiled' if a.compile else 'eager'}, model dim {a.dim} depth {a.depth}"
+              + (", gradients all-reduced in bf16" if a.grad_bf16 else ""), flush=True)
 
     def batch(s):   # the same full batch on every rank, from a CPU generator
         g = torch.Generator().manual_seed(100 + s)
@@ -58,6 +61,9 @@ def main():
         ref = TinyDiT(latent_ch=C, ctx_dim=D, dim=a.dim, depth=a.depth, heads=a.heads).to(dev); ref.load_state_dict(init)
         mine = copy.deepcopy(ref)
         dm = DDP(mine, device_ids=[dev.index] if cuda else None, gradient_as_bucket_view=True, bucket_cap_mb=25)
+        if a.grad_bf16:
+            from torch.distributed.algorithms.ddp_comm_hooks import default_hooks
+            dm.register_comm_hook(None, default_hooks.bf16_compress_hook)
         f_ref, f_ddp = (torch.compile(ref), torch.compile(dm)) if a.compile else (ref, dm)
         o_ref = torch.optim.AdamW(ref.parameters(), lr=a.lr, betas=(0.9, 0.95), weight_decay=0.0)
         o_ddp = torch.optim.AdamW(mine.parameters(), lr=a.lr, betas=(0.9, 0.95), weight_decay=0.0)

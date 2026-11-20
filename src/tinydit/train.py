@@ -137,6 +137,7 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--usd-per-hour", type=float, default=None); p.add_argument("--single-gpu-ips", type=float, default=None)
     p.add_argument("--expected-ips", type=float, default=None)
+    p.add_argument("--grad-bf16", action="store_true", help="DDP: all-reduce gradients in bf16 (half the traffic; rounded)")
     p.add_argument("--drill", action="append", default=[], help="failure drill: same-seed | slow-data=MS | slow-rank=R:MS")
     a = p.parse_args()
 
@@ -196,6 +197,9 @@ def main():
     # DDP wraps the model once; compiling the wrapper lets dynamo split the graph at the gradient buckets so each
     # bucket's all-reduce overlaps the rest of the backward.
     dmodel = DDP(model, device_ids=[dev.index] if cuda else None, gradient_as_bucket_view=True, bucket_cap_mb=25) if ddp else model
+    if ddp and a.grad_bf16:
+        from torch.distributed.algorithms.ddp_comm_hooks import default_hooks
+        dmodel.register_comm_hook(None, default_hooks.bf16_compress_hook)
     net = dmodel if a.no_compile else torch.compile(dmodel, dynamic=False)
     t_mean = flow.shift_mean(a.shift)
     gbs = a.bs * a.accum * world
