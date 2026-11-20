@@ -1,6 +1,6 @@
 """Draw training rows from a latent cache and decode them, for a dataset viewer.
 
-Rows are drawn in proportion to meta.json "weights" (the training mix), uniformly at random within a source
+Each source gets its exact share of meta.json "weights" (the training mix); rows are uniformly random within a source
 across its buckets, never from the held-out (val) rows. Each image is the row's latent decoded by the AE,
 so it is exactly what the model trains on.
 
@@ -43,7 +43,9 @@ def main():
     srcs = [s for s in by_src if w.get(s, 0) > 0]
     p = np.array([w[s] for s in srcs], dtype=np.float64); p /= p.sum()
     rng = np.random.default_rng(a.seed)
-    draw = rng.choice(len(srcs), size=a.n, p=p)
+    q = np.floor(p * a.n).astype(int)           # exact shares: the largest remainders take the rows left over
+    for k in np.argsort(-(p * a.n - q))[:a.n - int(q.sum())]: q[k] += 1
+    draw = rng.permutation(np.repeat(np.arange(len(srcs)), q))
     picks, seen = [], set()
     for k in draw:
         cand = by_src[srcs[k]]
