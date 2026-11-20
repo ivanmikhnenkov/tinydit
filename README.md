@@ -229,6 +229,10 @@ MODELS=out/models SHARDS=out/shards scripts/ingest512.sh out/cache/run512 8     
 python scripts/cache_samples.py --cache out/cache/run512 --n 300 --out out/viewer --models out/models
 ```
 
+The launcher encodes with bf16 AE weights (`AE_DTYPE=bf16`): about twice as fast as fp32 weights under
+autocast, with the same reconstruction PSNR (33.22 dB on 48 test images, latents within 0.85% rms). A stop
+(SIGTERM or Ctrl-C) checkpoints every lane; the same command resumes.
+
 `scripts/launch_run1.sh` waits for the ingests, merges, checks and starts the run; `scripts/append_pexels2.sh`
 adds a source that finished later (`merge --append`, whitening statistics untouched) and resumes from
 `ckpt_last.pt`. Long jobs: `nohup docker/run.sh exec '...' > out/logs/<name>.log &`.

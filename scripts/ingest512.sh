@@ -10,10 +10,11 @@
 #   PYTHON   interpreter (default python)            MODELS  flux2/, t5/, tinydit256/stats.json (default out/models)
 #   SHARDS   local shard dirs: $SHARDS/pexels/*.tar, the gated Pexels tars, must be there before the start
 #            (default <cache_dir>/_shards)
-#   WORKERS  decode processes per lane (default (cores - 2 per GPU) / ngpu)    BATCH  AE batch (default 32)
+#   WORKERS  decode processes per lane (default (cores - 2 per GPU) / ngpu)    BATCH  AE batch (default 16)
 #   PREFETCH shards downloaded ahead per lane (default 3)                     SOURCES  subset, in this order
 #   AUX      caption and metadata files shared by the lanes (default <cache_dir>/_aux)
-#   AE_DTYPE fp32 (default: fp32 weights under bf16 autocast, the 256 px run's encode) or bf16 (~1.9x faster)
+#   AE_DTYPE bf16 (default: bf16 AE weights, ~1.9x faster; reconstruction PSNR equal to fp32 within 0.03 dB)
+#            or fp32 (fp32 weights under bf16 autocast, the 256 px run's encode)
 #   STATS    the pretrained model's stats.json, copied as the cache's stats.json (default $MODELS/tinydit256/stats.json)
 #   TINYDIT_CURL_OPTS  extra curl options (e.g. -4)
 set -uo pipefail
@@ -28,8 +29,8 @@ cd "$(dirname "$0")/.."
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 PY=${PYTHON:-python}
 WORKERS=${WORKERS:-$(( ($(nproc) - 2 * NGPU) / NGPU ))}
-BATCH=${BATCH:-32}
-AE_DTYPE=${AE_DTYPE:-fp32}
+BATCH=${BATCH:-16}
+AE_DTYPE=${AE_DTYPE:-bf16}
 PREFETCH=${PREFETCH:-3}
 AUX=${AUX:-$CACHE/_aux}
 SOURCES=${SOURCES:-"pexels megalith ccby openimages coco flux"}
@@ -49,7 +50,7 @@ lane() {
     echo "$(date -u +%H:%M:%S) lane $i: $s target $tgt" >> "$CACHE/logs/lanes.log"
     "$PY" -m tinydit.ingest "$s" --res 512 --cache "$CACHE" --part "$i/$NGPU" --device "cuda:$i" --target "$tgt" \
       --workers "$WORKERS" --batch "$BATCH" --ae-dtype "$AE_DTYPE" --prefetch "$PREFETCH" --models "$MODELS" --aux "$AUX" "${extra[@]}" \
-      >> "$CACHE/logs/${s}_p$i.log" 2>&1 || { echo "$(date -u +%H:%M:%S) lane $i: $s FAILED" >> "$CACHE/logs/lanes.log"; return 1; }
+      >> "$CACHE/logs/${s}_p$i.log" 2>&1 || { echo "$(date -u +%H:%M:%S) lane $i: $s stopped (exit $?)" >> "$CACHE/logs/lanes.log"; return 1; }
   done
 }
 
@@ -58,7 +59,8 @@ if [ -f "$CACHE/meta.json" ]; then   # merged already: only the check
 fi
 pids=()
 for i in $(seq 0 $((NGPU - 1))); do lane "$i" & pids+=($!); done
-trap 'kill "${pids[@]}" 2>/dev/null' TERM INT
+# a stop reaches each lane's ingest process, which saves its checkpoint and exits; its lane then ends
+trap 'for p in "${pids[@]}"; do pkill -TERM -P "$p" 2>/dev/null; done' TERM INT
 fail=0
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
 [ $fail = 0 ] || { echo "a lane failed: see $CACHE/logs/lanes.log and the source logs; rerun to resume"; exit 1; }

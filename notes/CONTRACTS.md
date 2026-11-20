@@ -39,6 +39,8 @@ rows.jsonl              + "long_tok": [[int,...], ...] aligned with "long": per 
 - Buckets: the 256 rule on the same aspect ratios; an image may be upscaled at most 1.08x to cover its bucket, else the other
   buckets with crop <= 0.36 are tried by increasing crop, else it is dropped (counted as `small` in meta.json "ingest").
 - val: the first 500 rows of each source (split evenly over parts when ingested in parts).
+- Encode: FLUX.2 AE posterior mean, stored fp16; `scripts/ingest512.sh` runs the AE with bf16 weights (`--ae-dtype bf16`,
+  progress.json records it per source).
 
 ## Training sampling
 Source weights w = {pexels: .60, flux: .25, coco: .15}. Draw a bucket b with P(b) = sum_s w_s P(b|s) (P(b|s) from row counts); within the batch draw each row's source with P(s|b) proportional to w_s P(b|s), then a uniform non-val row of that source in that bucket.

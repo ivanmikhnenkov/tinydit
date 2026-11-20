@@ -1300,15 +1300,18 @@ def run_source(name, a):
             cache.save_progress()
 
         def pick(chunk):
-            out = []
+            """-> (selected (caption, bytes) pairs, counts of this chunk; added to stats when its rows are written,
+            so a resumed run that reads the chunk again does not count it twice)"""
+            out, cnt = [], {}
+            def c(k): cnt[k] = cnt.get(k, 0) + 1
             for it in chunk:
-                bump("read")
-                if it.get("data") is None and name != "coco": bump("no_image"); continue
+                c("read")
+                if it.get("data") is None and name != "coco": c("no_image"); continue
                 cap = src.caption(it)
-                if isinstance(cap, str): bump(cap); continue
-                if not sel.want(cap["people"]): bump("not_selected"); continue
+                if isinstance(cap, str): c(cap); continue
+                if not sel.want(cap["people"]): c("not_selected"); continue
                 sel.take(cap["people"]); out.append((cap, it["data"]))
-            return out
+            return out, cnt
 
         def write(cands, results):
             ok = []
@@ -1349,19 +1352,24 @@ def run_source(name, a):
                 if not exhausted and sel.room() > 0:
                     chunk = list(itertools.islice(it, a.chunk))
                     exhausted = len(chunk) < a.chunk
-                    picked = pick(chunk); pos += len(chunk); del chunk
+                    picked, cnt = pick(chunk); pos += len(chunk); del chunk
                     cands = [c for c, _ in picked]
                     jobs = [(d, f"{name}{c['id']}", src.real, res) for c, d in picked]; del picked
-                    nxt = (pos, cands, pool.map_async(_decode_job, jobs, chunksize=max(1, len(jobs) // (4 * a.workers))) if jobs else None)
+                    nxt = (pos, cands, pool.map_async(_decode_job, jobs, chunksize=max(1, len(jobs) // (4 * a.workers))) if jobs else None, cnt)
                 if inflight is not None:
-                    p0, cands0, ar0 = inflight
+                    p0, cands0, ar0, cnt0 = inflight
+                    for k, v in cnt0.items(): bump(k, v)
                     write(cands0, ar0.get() if ar0 is not None else [])
                     checkpoint(j, p0)
+                    if time.time() - last_log[0] > 120:
+                        last_log[0] = time.time(); r = prog["rates"]
+                        _log(f"[{sub}]   shard {j + 1}/{len(mine)} item {p0:,} | rows {cache.total:,}/{t_part:,} | "
+                             f"{r['rows_per_s']} rows/s, AE {r['ae_img_per_s']} img/s, decode {r['decode_img_per_s_per_proc']} img/s/proc")
                 inflight = nxt
                 if inflight is None and (exhausted or sel.room() <= 0): break
             return exhausted
 
-        last_log = time.time()
+        last_log = [time.time()]
         while sel.pa + sel.oa < t_part:
             group = []
             while len(group) < src.group:
@@ -1404,6 +1412,10 @@ def run_source(name, a):
         checkpoint(prog["si"], prog["pos"], done=True, short=max(0, short))
         _log(f"[{sub}] done: {cache.total:,} rows {cache.n}" + (f" ({short:,} short of the target: shards ran out)" if short > 0 else "")
              + f" | people {sel.pa:,}, other {sel.oa:,} | rates {prog['rates']} | " + ", ".join(f"{k} {v:,}" for k, v in sorted(stats.items())))
+    except (SystemExit, KeyboardInterrupt):
+        p = locals().get("prog") or {}
+        _log(f"[{sub}] stopped; the same command resumes at shard {p.get('si')} item {p.get('pos')} ({p.get('total', 0):,} rows kept)")
+        raise
     finally:
         stop.set()
         signal.signal(signal.SIGTERM, prev)
