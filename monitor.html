@@ -289,7 +289,11 @@ const PHASE_NAME = {wait: 'waiting for data', data: 'waiting for data', text: 't
   fwd: 'forward', bwd: 'backward + sync', opt: 'optimizer + EMA'};
 const GROUP_ORDER = ['patchify', 'self_attn', 'cross_attn', 'mlp', 'mod', 'tokens', 'out'];
 const SCORE_NAME = {fid: 'FID', fd_dino: 'FD-DINOv2', fid_ppl: 'FID', fd_dino_ppl: 'FD-DINOv2', clip: 'CLIP score',
-  pickscore: 'PickScore', hps: 'HPS', obj_acc: 'Object accuracy', person_rate: 'Person detected'};
+  pickscore: 'PickScore', hps: 'HPS', obj_acc: 'Object accuracy', clip_novel: 'CLIP score, own prompts',
+  pickscore_novel: 'PickScore, own prompts', hps_novel: 'HPS, own prompts', person_rate: 'Person detected'};
+// what each score is computed on (the scorer, tinydit.evalckpt)
+const SCORE_ON = k => /_novel$/.test(k) ? 'hand-written prompts, square' : /^(clip|pickscore|hps)$/.test(k) ? 'held-out captions, 4 per bucket'
+  : /_ppl$/.test(k) ? 'held-out images whose caption has a person' : /^(fid|fd_dino)$/.test(k) ? 'all held-out images' : k === 'obj_acc' ? 'named objects found by the detector' : '';
 const LOWER_BETTER = k => /^(fid|fd_|kid)/.test(k);
 const HIGHER_BETTER = k => /^(clip|pickscore|hps|obj_acc|person_rate|aesthetic|image_reward)/.test(k);
 const CLIP_AT = 1.0;               // the trainer clips the gradient norm at 1.0 (not in meta.json)
@@ -360,7 +364,7 @@ function nearestIdx(xs, ys, v) {
 const THEME_KEY = 'tinydit-monitor-theme';
 let themePref = Q.get('theme') || (() => { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } })() || 'auto';
 function applyTheme() {
-  if (themePref === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = themePref;
+  if (!PUB) { if (themePref === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = themePref; }
   $('#theme').textContent = themePref; $('#theme').title = 'Colour theme: ' + themePref + ' (click to change)';
   readPalette(); repaintAll();
 }
@@ -370,6 +374,8 @@ $('#theme').onclick = () => {
   applyTheme();
 };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readPalette(); repaintAll(); });
+// a published copy follows its host's theme (the host sets data-theme on the root); the page's own switch is hidden there
+if (PUB) { $('#theme').style.display = 'none'; new MutationObserver(() => { readPalette(); repaintAll(); }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']}); }
 let PAL = {};
 function readPalette() {
   const cs = getComputedStyle(document.documentElement);
@@ -1242,8 +1248,9 @@ function renderScores() {
     const c = card(box, 'score-' + k, (SCORE_NAME[k] || k) + (ppl(k) && k !== 'person_rate' ? ', people' : ''), '', {mini: false});
     const series = RUNS.map(r => { const S = r.S.filter(o => fin(num(o[k]))); return {x: S.map(o => fin(num(o.seen)) ? num(o.seen) : o.step * r.gbs), y: S.map(o => num(o[k])), color: 's1', dash: r.dash(), name: AB ? r.tag : k}; });
     const a = series[0].y, lv = a[a.length - 1];
-    c.val.textContent = fin(lv) ? fmtNum(lv, 4) : '';
-    c.capEl.textContent = [dir, a.length > 1 ? `${lv - a[0] >= 0 ? '+' : ''}${fmtNum(lv - a[0], 3)} since ${fmtK(series[0].x[0])} images` : '', k === 'person_rate' ? 'share of people prompts whose image shows a detected person' : ''].filter(Boolean).join(' · ');
+    const last = y => y.length ? fmtNum(y[y.length - 1], 4) : 'n/a';
+    c.val.textContent = AB ? '' : fin(lv) ? fmtNum(lv, 4) : '';
+    c.capEl.textContent = [AB ? series.map((s, i) => RUNS[i].tag + ' ' + last(s.y)).join(', ') : '', dir, SCORE_ON(k), a.length > 1 ? `${AB ? RUNS[0].tag + ' ' : ''}${lv - a[0] >= 0 ? '+' : ''}${fmtNum(lv - a[0], 3)} since ${fmtK(series[0].x[0])} images` : '', k === 'person_rate' ? 'share of people prompts whose image shows a detected person' : ''].filter(Boolean).join(' · ');
     setSpec(c, {type: 'line', h: 130, xkind: 'seen', series});
   }
 }
