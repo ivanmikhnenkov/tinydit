@@ -103,6 +103,7 @@ h3.sub{font-size:14px;font-weight:600;margin:16px 0 6px}
 .runkey{display:inline-flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}
 .grid.small{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px}
+.grid.small.fit{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
 .card{background:var(--surf);border:1px solid var(--ring);border-radius:10px;padding:10px 12px 8px;min-width:0;position:relative}
 .card.wide{grid-column:1/-1}
 .ch{display:flex;align-items:baseline;gap:8px}
@@ -180,7 +181,8 @@ footer code{font-size:11.5px}
 @media (max-width:700px){
   .wrap{padding:0 12px}
   .grid{grid-template-columns:1fr}
-  .grid.small{grid-template-columns:1fr 1fr}
+  .grid.small,.grid.small.fit{grid-template-columns:1fr 1fr}
+  .brand{display:none}
   .kpis{grid-template-columns:1fr 1fr}
   .kpi .v{font-size:17px}
   dl.sym{grid-template-columns:1fr}
@@ -196,9 +198,10 @@ footer code{font-size:11.5px}
   <div class="topin">
     <span class="brand">TinyDiT monitor</span>
     <span class="runs" id="runs"></span>
+    <span class="runs" id="pick"></span>
     <span class="grow"></span>
     <span class="fresh" id="fresh"><span class="dot"></span><span>loading</span></span>
-    <button type="button" id="theme" title="Colour theme">auto</button>
+    <button type="button" id="theme" title="Colour theme" style="font-size:12px;padding:2px 8px">auto</button>
   </div>
   <nav class="secs" aria-label="Sections">
     <a href="#s1">1 Model</a><a href="#s2">2 Optimisation</a><a href="#s3">3 Box</a><a href="#s4">4 Data</a><a href="#s5">5 Symptoms</a>
@@ -221,9 +224,9 @@ footer code{font-size:11.5px}
       <div class="empty" id="filmempty"></div>
     </div>
     <h3 class="sub">Scored snapshots, against images seen</h3>
-    <div class="grid small" id="scores"></div>
+    <div class="grid small fit" id="scores"></div>
     <h3 class="sub" id="pplh">People only: scored on the prompts that show people</h3>
-    <div class="grid small" id="scoresppl"></div>
+    <div class="grid small fit" id="scoresppl"></div>
   </section>
 
   <section class="s" id="s2">
@@ -246,7 +249,7 @@ footer code{font-size:11.5px}
     <div class="filters" id="gpuf"></div>
     <div class="grid" id="gpus"></div>
     <h3 class="sub">Host</h3>
-    <div class="grid small" id="host"></div>
+    <div class="grid small fit" id="host"></div>
   </section>
 
   <section class="s" id="s4">
@@ -270,7 +273,14 @@ footer code{font-size:11.5px}
 // ======================================================================================================
 // settings
 const Q = new URLSearchParams(location.search);
-const RUN_NAMES = (Q.get('run') || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 2);
+// Published with its run files (no query string, no server): the runs come from the hash (#run-A or #run-A-vs-B), else
+// from window.MONITOR_RUNS; window.MONITOR_LIST = [{name, label}] adds a picker; window.MONITOR_STATIC reads each file once.
+const PUB = Array.isArray(window.MONITOR_LIST) ? window.MONITOR_LIST : null;
+const STATIC = Q.has('static') || !!window.MONITOR_STATIC;
+function hashRuns() { const m = /^#run-(.+)$/.exec(decodeURIComponent(location.hash)); return m ? m[1].split('-vs-').join(',') : ''; }
+function storedRuns() { try { return PUB ? sessionStorage.getItem('monitor-runs') || '' : ''; } catch (e) { return ''; } }
+const RUN_NAMES = (Q.get('run') || hashRuns() || storedRuns() || window.MONITOR_RUNS || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 2);
+window.addEventListener('hashchange', () => { const r = hashRuns(); if (r && r !== RUN_NAMES.join(',')) location.reload(); });
 const POLL = Math.max(2, +Q.get('poll') || 5) * 1000;
 const AB = RUN_NAMES.length === 2;
 const GPU_BIN = 5;                 // seconds per stored GPU sample (gpu.jsonl has ~1 line per GPU per second)
@@ -351,7 +361,7 @@ const THEME_KEY = 'tinydit-monitor-theme';
 let themePref = Q.get('theme') || (() => { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } })() || 'auto';
 function applyTheme() {
   if (themePref === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = themePref;
-  $('#theme').textContent = themePref === 'auto' ? 'theme: auto' : 'theme: ' + themePref;
+  $('#theme').textContent = themePref; $('#theme').title = 'Colour theme: ' + themePref + ' (click to change)';
   readPalette(); repaintAll();
 }
 $('#theme').onclick = () => {
@@ -395,7 +405,7 @@ function seqColor(v, M) { if (!SEQ_LUT) SEQ_LUT = ramp(PAL.seqlo, PAL.seqhi, 33)
 // ======================================================================================================
 // incremental file reading: only the new bytes when the server honours Range, else the whole file
 class Tail {
-  constructor(url) { Object.assign(this, {url, off: 0, range: undefined, missing: null, lastMod: 0, srvDate: 0, size: 0, err: '', dur: 0, next: 0, okAt: 0, polledAt: 0}); }
+  constructor(url) { Object.assign(this, {url, off: 0, range: STATIC ? false : undefined, missing: null, lastMod: 0, srvDate: 0, size: 0, err: '', dur: 0, next: 0, okAt: 0, polledAt: 0}); }
   async poll() {
     const hdr = {}; if (this.range !== false) hdr.Range = `bytes=${this.off}-`;
     const t0 = performance.now(); let r;
@@ -594,6 +604,7 @@ function card(parent, key, title, cap, opt = {}) {
   const lg = h('div', {class: 'lg'}), body = h('div', {class: 'cb'}), note = h('div', {class: 'empty'});
   el.append(head, capEl, lg, body, note); parent.append(el);
   c = {key, el, val, lg, body, note, capEl, spec: null, table: false, opt};
+  body._card = c; CARD_RO.observe(body);
   tb.onclick = () => { c.table = !c.table; tb.classList.toggle('on', c.table); tb.setAttribute('aria-pressed', c.table); paint(c); };
   CARDS.set(key, c); return c;
 }
@@ -622,13 +633,17 @@ function paint(c) {
   c.cv.setAttribute('aria-label', (c.el.querySelector('.ct').textContent) + (sp.aria ? ': ' + sp.aria : ''));
   ({line: drawLine, heat: drawHeat, strips: drawStrips})[sp.type](c);
 }
+// a card painted before its grid row filled up keeps a canvas of the old width, and a stopped run is never polled again:
+// repaint a card whenever its canvas is shown at another width than it was drawn for
+const CARD_RO = new ResizeObserver(es => { for (const e of es) { const c = e.target._card, cv = c && c.cv;
+  if (cv && c.spec && c.body.contains(cv) && Math.abs((cv.clientWidth || 0) - (cv._w || 0)) > 1) requestAnimationFrame(() => { if (c.spec && c.el.isConnected) paint(c); }); } });
 let lastWidth = 0;
 function repaintAll() { for (const c of CARDS.values()) if (c.spec && c.el.isConnected) paint(c); }
 new ResizeObserver(() => { const w = document.body.clientWidth; if (w !== lastWidth) { lastWidth = w; requestAnimationFrame(repaintAll); } }).observe(document.body);
 
 function setup(cv, H) {
   const dpr = window.devicePixelRatio || 1, W = Math.max(50, cv.clientWidth || cv.parentNode.clientWidth);
-  cv.style.height = H + 'px';
+  cv.style.height = H + 'px'; cv._w = W;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   g.font = '11px ' + getComputedStyle(document.body).fontFamily; g.textBaseline = 'middle';
@@ -989,9 +1004,10 @@ function checks(run) {
     const lags = ph.ranks.map(r => r.lag), med = median(lags), worst = lags.indexOf(Math.max(...lags));
     const wk = ph.keys.includes('wait') ? 'wait' : ph.keys.includes('data') ? 'data' : null;
     const waits = wk ? ph.ranks.map(r => r[wk]) : [], wmax = Math.max(...waits.filter(fin));
-    if (wk && wmax > 5) { const wr = waits.indexOf(wmax); add(wmax > 25 ? 'serious' : 'warn', `Rank ${wr} waits ${fmtNum(wmax, 2)} ms per step for data`, `Its data thread cannot keep up, and the other ${ph.ranks.length - 1} ranks wait for it at the gradient sync. Check the host CPU load and the disk read rate.`, '#c-ranks'); }
+    const wr = waits.indexOf(wmax), wshare = fin(wmax) && ph.ranks[wr] && ph.ranks[wr].total > 0 ? wmax / ph.ranks[wr].total : 0, others = ph.ranks.length - 1;
+    if (wk && wmax > 5 && wshare > 0.02) add(wmax > 25 && wshare > 0.08 ? 'serious' : 'warn', `Rank ${wr} waits ${fmtNum(wmax, 2)} ms per step for data (${pct(wshare)} of its step)`, `Its data thread cannot keep up${others > 0 ? `, and the other ${others} rank${others > 1 ? 's wait' : ' waits'} for it at the gradient sync` : ''}. Check the host CPU load and the disk read rate.`, '#c-ranks');
     else if (lags[worst] - med > 10) add('warn', `Rank ${worst} needs ${fmtNum(lags[worst] - med, 2)} ms more than the median before its forward pass`, 'The others wait for it at the sync.', '#c-ranks');
-    else if (wk) add('ok', `Data wait under 5 ms on every rank (max ${fmtNum(wmax, 2)} ms)`, '');
+    else if (wk) add('ok', `Data wait at most ${fmtNum(wmax, 2)} ms (${pct(wshare, 1)} of the step)`, '');
   }
   // gradient
   const recent = run.T.slice(-25), cf = mean(recent.map(r => num(r.clip_frac)));
@@ -1072,9 +1088,9 @@ function renderKPIs() {
     const tiles = [
       kpi('Step', l ? fmtInt(step) : '–', fin(steps) ? `of ${fmtInt(steps)} · ${pct(step / steps, 1)}` : 'total unknown', fin(steps) ? step / steps : NaN),
       kpi('Images seen', fmtK(seen), fin(run.gbs) ? `${fmtInt(run.gbs)} per step` : ''),
-      kpi('Elapsed', fmtDur(el), fin(num(m.started)) ? 'this segment since ' + fmtClock(num(m.started)) : ''),
+      kpi('Training time', fmtDur(el), (() => { const nres = run.E.filter(e => e.event === 'resume').length; return (nres ? `${nres + 1} segments, the last` : 'started') + (fin(num(m.started)) ? ' at ' + fmtClock(num(m.started)) : ''); })()),
       kpi('ETA', run.stopped ? 'stopped' : fmtDur(eta), end && !run.stopped ? `ends about ${fmtClock(end / 1000)} (${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'})` : ''),
-      kpi('Cost so far', fin(usd) ? '$' + (usd * el / 3600).toFixed(2) : '–', fin(usd) ? `$${usd}/h · ${fin(eta) && !run.stopped ? '$' + (usd * (el + eta) / 3600).toFixed(0) + ' at the end' : ''}` : 'usd_per_hour not set'),
+      kpi('Cost of the training time', fin(usd) ? '$' + (usd * el / 3600).toFixed(2) : '–', fin(usd) ? `$${usd}/h${fin(eta) && !run.stopped ? ' · $' + (usd * (el + eta) / 3600).toFixed(0) + ' at the end' : ''}; setup and restarts not counted` : 'usd_per_hour not set'),
       kpi('Cost per million images', fin(usd) && fin(ips) && ips > 0 ? '$' + (usd / (ips * 3600) * 1e6).toFixed(2) : '–', fin(usd) && fin(seen) && seen > 0 ? `so far $${(usd * el / 3600 / seen * 1e6).toFixed(2)}` : 'at the current img/s'),
       kpi('Images per second', fmtInt(ips), fin(exp) ? `${pct(ips / exp)} of ${fmtInt(exp)} expected` : 'expected_ips not set', fin(exp) ? ips / exp : NaN),
       kpi('Scaling efficiency', fin(sgl) && fin(world) ? pct(ips / (sgl * world)) : '–', fin(sgl) && fin(world) ? `against ${world} × ${fmtNum(sgl)} img/s on one GPU` : 'single_gpu_ips not set'),
@@ -1223,10 +1239,11 @@ function renderScores() {
   CARDS.get('scores-none')?.el.remove();
   for (const [box, ks] of [[$('#scores'), gen], [$('#scoresppl'), pp]]) for (const k of ks) {
     const dir = LOWER_BETTER(k) ? 'lower is better' : HIGHER_BETTER(k) ? 'higher is better' : '';
-    const c = card(box, 'score-' + k, (SCORE_NAME[k] || k) + (ppl(k) && k !== 'person_rate' ? ', people' : ''), dir + (k === 'person_rate' ? ' · share of people prompts whose image has a detected person' : ''), {mini: false});
+    const c = card(box, 'score-' + k, (SCORE_NAME[k] || k) + (ppl(k) && k !== 'person_rate' ? ', people' : ''), '', {mini: false});
     const series = RUNS.map(r => { const S = r.S.filter(o => fin(num(o[k]))); return {x: S.map(o => fin(num(o.seen)) ? num(o.seen) : o.step * r.gbs), y: S.map(o => num(o[k])), color: 's1', dash: r.dash(), name: AB ? r.tag : k}; });
     const a = series[0].y, lv = a[a.length - 1];
-    c.val.textContent = fin(lv) ? fmtNum(lv, 4) + (a.length > 1 ? ` (${lv - a[0] >= 0 ? '+' : ''}${fmtNum(lv - a[0], 3)} since ${fmtK(series[0].x[0])})` : '') : '';
+    c.val.textContent = fin(lv) ? fmtNum(lv, 4) : '';
+    c.capEl.textContent = [dir, a.length > 1 ? `${lv - a[0] >= 0 ? '+' : ''}${fmtNum(lv - a[0], 3)} since ${fmtK(series[0].x[0])} images` : '', k === 'person_rate' ? 'share of people prompts whose image shows a detected person' : ''].filter(Boolean).join(' · ');
     setSpec(c, {type: 'line', h: 130, xkind: 'seen', series});
   }
 }
@@ -1250,6 +1267,30 @@ function renderVal() {
     const lv = S[0] && S[0].y[S[0].y.length - 1]; c.val.textContent = fin(lv) ? fmtNum(lv, 4) + ' ' + S[0].name : '';
     setSpec(c, {type: 'line', series: S, aria: 'validation loss by step'});
   }
+  // A/B: B against A at the steps both validated. Inputs are identical in both runs, so this is the reading of a paired test
+  if (AB && RUNS.length > 1) {
+    const [ra, rb] = RUNS, f2 = z => fin(z) ? (z >= 0 ? '+' : '') + (z * 100).toFixed(2) + '%' : '–';
+    c = card(box, 'valdiff', `Validation loss, ${rb.tag} against ${ra.tag}`, `Below zero: ${rb.tag} is lower (better). Both runs are scored on the same rows with the same noise, so a small steady gap is real for these seeds. Early points far off the scale are cut; the table has them.`);
+    const S = [];
+    for (const [w, cc] of [['ema', 's1'], ['raw', 's2']]) {
+      const A = new Map(ra.V.filter(o => valOf(o, w)).map(o => [o.step, num(valOf(o, w).loss)]));
+      const P = rb.V.filter(o => valOf(o, w) && A.get(o.step) > 0);
+      if (P.length) S.push({x: P.map(o => o.step), y: P.map(o => num(valOf(o, w).loss) / A.get(o.step) - 1), color: cc, name: w === 'ema' ? 'EMA' : 'raw'});
+    }
+    if (!S.length) { c.val.textContent = ''; setSpec(c, null, 'No validation step in common yet.'); }
+    else {
+      legend(c, [{name: 'EMA', color: 's1'}, {name: 'raw', color: 's2'}]);
+      const ys = S[0].y, late = S.flatMap(q => q.y.slice(Math.min(3, Math.max(0, q.y.length - 2)))).filter(fin).map(Math.abs);
+      const M = Math.max(1e-4, ...late) * 1.3;
+      c.val.textContent = f2(ys[ys.length - 1]) + ' EMA';
+      setSpec(c, {type: 'line', series: S, refs: [{y: 0, label: 'equal'}], ymin: -M, ymax: M, yfmt: v => (v * 100).toFixed(2) + '%', aria: 'relative difference of the validation loss between the two runs'});
+    }
+    c = card(box, 'valtdiff', `Validation loss per timestep, ${rb.tag} against ${ra.tag}`, `${OPT.w === 'ema' ? 'EMA' : 'Raw'} weights. Each cell is ${rb.tag}'s loss in one timestep bin relative to ${ra.tag}'s at the same step: blue means ${rb.tag} is lower (better) there, red higher. The largest early differences saturate the scale.`, {wide: true});
+    const TA = new Map(ra.V.filter(o => Array.isArray((valOf(o, OPT.w) || {}).t)).map(o => [o.step, valOf(o, OPT.w).t.map(num)]));
+    const PB = rb.V.filter(o => Array.isArray((valOf(o, OPT.w) || {}).t) && TA.has(o.step));
+    if (!PB.length) setSpec(c, null, 'No per-timestep validation losses in common yet.');
+    else { const nb = TA.get(PB[0].step).length; heatCard(c, PB.map(o => o.step), PB.map(o => { const a = TA.get(o.step), t = valOf(o, OPT.w).t; return a.map((b, k) => fin(num(t[k])) && b > 0 ? num(t[k]) / b - 1 : NaN); }), nb, 'val', ra.tag, 0.7); }
+  } else for (const k of ['valdiff', 'valtdiff']) CARDS.get(k)?.el.remove();
   // by source
   const srcs = [...new Set(RUNS.flatMap(r => r.V.flatMap(o => Object.keys((valOf(o, OPT.w) || {}).src || {}))))];
   const wkeys = [...new Set(RUNS.flatMap(r => Object.keys((r.meta || {}).weights || {})))];
@@ -1284,14 +1325,15 @@ function renderVal() {
   for (const k of ['valt-b']) if (!AB) CARDS.get(k)?.el.remove();
 }
 function binLabels(n) { return Array.from({length: n}, (_, i) => `t ${(i / n).toFixed(1)}–${((i + 1) / n).toFixed(1)}`); }
-function heatCard(c, xs, v, nb, kind) {
+function heatCard(c, xs, v, nb, kind, vs = 'start', q = 0.98) {
   const flat = v.flat().filter(fin).map(Math.abs).sort((a, b) => a - b);
-  const M = Math.max(0.01, quantile(flat, 0.98) || 0.01);
+  const M = Math.max(vs === 'start' ? 0.01 : 0.001, quantile(flat, q) || 0.01), dp = M < 0.01 ? 2 : 1;
   const labels = binLabels(nb); labels[0] = 'noisy end  ' + labels[0]; labels[nb - 1] = 'clean end  ' + labels[nb - 1];
-  setSpec(c, {type: 'heat', x: xs, v, rows: labels, rowH: 16, rowEvery: 1, color: z => divColor(z, M), vfmt: z => fin(z) ? (z >= 0 ? '+' : '') + (z * 100).toFixed(1) + '% vs start' : 'no data', rowTip: r => binLabels(nb)[r] + (r === 0 ? ' (t = 0 is pure noise)' : r === nb - 1 ? ' (t = 1 is the data)' : '')});
+  setSpec(c, {type: 'heat', x: xs, v, rows: labels, rowH: 16, rowEvery: 1, color: z => divColor(z, M), vfmt: z => fin(z) ? (z >= 0 ? '+' : '') + (z * 100).toFixed(dp) + '% vs ' + vs : 'no data', rowTip: r => binLabels(nb)[r] + (r === 0 ? ' (t = 0 is pure noise)' : r === nb - 1 ? ' (t = 1 is the data)' : '')});
   const lastV = v[v.length - 1] || [];
-  c.val.textContent = lastV.length ? `latest: noisy end ${fmtSigned(lastV[0])}, clean end ${fmtSigned(lastV[nb - 1])}` : '';
-  c.lg.replaceChildren(h('span', {class: 'scale'}, `${(M * 100).toFixed(1)}% lower`, h('span', {class: 'gr', style: `background:linear-gradient(90deg, ${PAL.neg}, ${PAL.mid}, ${PAL.pos})`}), `${(M * 100).toFixed(1)}% higher`));
+  const fs = z => fin(z) ? (z >= 0 ? '+' : '') + (z * 100).toFixed(dp) + '%' : '–';
+  c.val.textContent = lastV.length ? `latest: noisy end ${fs(lastV[0])}, clean end ${fs(lastV[nb - 1])}` : '';
+  c.lg.replaceChildren(h('span', {class: 'scale'}, `${(M * 100).toFixed(dp)}% lower`, h('span', {class: 'gr', style: `background:linear-gradient(90deg, ${PAL.neg}, ${PAL.mid}, ${PAL.pos})`}), `${(M * 100).toFixed(dp)}% higher`));
 }
 const fmtSigned = z => fin(z) ? (z >= 0 ? '+' : '') + (z * 100).toFixed(1) + '%' : '–';
 function stepAxisRefs(run) { return run.E.filter(e => e.event === 'resume').map(e => ({x: e.step, label: 'resume'})); }
@@ -1430,13 +1472,13 @@ function renderSpeed() {
   // lag heatmap: wait + text per rank over time
   for (const r of RUNS) {
     const id = 'lag' + (r.idx ? '-b' : '');
-    const c2 = card(box, id, 'Time before the forward pass, per rank' + (AB ? ` · ${r.tag}` : ''), 'Data wait + text encoder, ms. A dark row is a rank that starts late and holds up the others.', {wide: true});
+    const c2 = card(box, id, 'How late each rank starts its forward pass' + (AB ? ` · ${r.tag}` : ''), 'Its data wait + text encoder time minus the median rank\'s, ms. A dark row is a rank that starts late; the other ranks wait that long at the sync.', {wide: true});
     const T = r.T.filter(o => phasesOf(o)); if (T.length < 2) { setSpec(c2, null, 'No `rank_ms` in the training lines.'); continue; }
     const P = T.map(phasesOf), n = Math.max(...P.map(p => p.ranks.length));
-    const v = P.map(p => Array.from({length: n}, (_, i) => p.ranks[i] ? p.ranks[i].lag : NaN));
-    const M = Math.max(20, quantile(v.flat().filter(fin).sort((a, b) => a - b), 0.995));
-    setSpec(c2, {type: 'heat', x: T.map(o => o.step), v, rows: Array.from({length: n}, (_, i) => 'rank ' + i), rowH: 14, color: z => seqColor(z, M), vfmt: z => fin(z) ? fmtNum(z, 3) + ' ms' : 'no data'});
-    c2.lg.replaceChildren(h('span', {class: 'scale'}, '0 ms', h('span', {class: 'gr', style: `background:linear-gradient(90deg, ${PAL.seqlo}, ${PAL.seqhi})`}), fmtInt(M) + ' ms or more'));
+    const v = P.map(p => { const med = median(p.ranks.map(x => x.lag)); return Array.from({length: n}, (_, i) => p.ranks[i] ? Math.max(0, p.ranks[i].lag - med) : NaN); });
+    const M = Math.max(10, quantile(v.flat().filter(fin).sort((a, b) => a - b), 0.998));
+    setSpec(c2, {type: 'heat', x: T.map(o => o.step), v, rows: Array.from({length: n}, (_, i) => 'rank ' + i), rowH: 14, color: z => seqColor(z, M), vfmt: z => fin(z) ? fmtNum(z, 2) + ' ms later than the median rank' : 'no data'});
+    c2.lg.replaceChildren(h('span', {class: 'scale'}, 'on time', h('span', {class: 'gr', style: `background:linear-gradient(90deg, ${PAL.seqlo}, ${PAL.seqhi})`}), fmtInt(M) + ' ms late or more'));
   }
   if (!AB) CARDS.get('lag-b')?.el.remove();
 }
@@ -1458,9 +1500,9 @@ function renderGPUs() {
   const gw = RUNS[0].gpus.length ? gpuWindow(RUNS[0], 60) : [];
   const metrics = [
     {id: 'util', title: 'Utilisation', cap: 'Share of time a kernel ran. 100% does not prove useful work: a card stuck in a sync also reads 100%; look at its power too.', k: 'util', min: 0, max: 100, fmt: v => fin(v) ? fmtInt(v) + '%' : '–'},
-    {id: 'power', title: 'Power against its limit', cap: 'Watts; dotted: the card\'s power limit. Training at full speed sits at the limit. Each row shows at least the top 40% of the limit.', k: 'power', ref: 'power_limit', span: y => 0.4 * y, top: true, fmt: v => fin(v) ? fmtInt(v) + ' W' : '–'},
-    {id: 'temp', title: 'Temperature', cap: '°C. Cards slow themselves down from about 85-90 °C.', k: 'temp', span: () => 30, fmt: v => fin(v) ? fmtInt(v) + ' °C' : '–'},
-    {id: 'clock', title: 'Clock', cap: 'MHz. A card clearly below the others is throttled, and the whole step waits for it.', k: 'clock', span: y => 0.3 * y, fmt: v => fin(v) ? fmtInt(v) + ' MHz' : '–'},
+    {id: 'power', title: 'Power against its limit', cap: 'Watts; dotted: the card\'s power limit. Training at full speed sits at the limit.', k: 'power', ref: 'power_limit', span: y => 0.3 * y, top: true, fmt: v => fin(v) ? fmtInt(v) + ' W' : '–'},
+    {id: 'temp', title: 'Temperature', cap: '°C. Cards slow themselves down from about 85-90 °C.', k: 'temp', span: () => 25, fmt: v => fin(v) ? fmtInt(v) + ' °C' : '–'},
+    {id: 'clock', title: 'Clock', cap: 'MHz. A card clearly below the others is throttled, and the whole step waits for it.', k: 'clock', span: y => 0.2 * y, fmt: v => fin(v) ? fmtInt(v) + ' MHz' : '–'},
     {id: 'mem', title: 'Memory against total', cap: 'GiB in use; dotted: the card\'s total.', k: 'mem', ref: 'mem_total', min: 0, scale: 1 / 1024, fmt: v => fin(v) ? fmtNum(v, 3) + ' GiB' : '–'},
     {id: 'thr', title: 'Throttle flags', cap: 'Spans where the driver reported a throttle reason.', flags: true},
     {id: 'pcie', title: 'PCIe traffic', cap: 'MB/s, sent + received. Peaks during the gradient sync and checkpoint saves.', k: 'pcie', min: 0, fmt: v => fin(v) ? fmtK(v) + ' MB/s' : '–'},
@@ -1499,7 +1541,7 @@ function renderGPUs() {
       if (gw[g] && !M.flags) {
         const med = median(gw.map(z => z[M.k === 'pcie' ? 'util' : M.k === 'mem' ? 'mem' : M.k]));
         if (M.k === 'util' && gw[g].util < 85 && med > 95) row.flag = true;
-        if (M.k === 'clock' && gw[g].clock < 0.92 * median(gw.map(z => z.clock))) row.flag = true;
+        if ((M.k === 'clock' || M.k === 'power') && gw[g][M.k] < 0.93 * median(gw.map(z => z[M.k]))) row.flag = true;
         if (M.k === 'temp' && gw[g].temp >= 85) row.flag = true;
       }
       rows.push(row);
@@ -1509,7 +1551,8 @@ function renderGPUs() {
     if (M.flags) {
       legend(c, [{name: 'thermal or hardware slowdown', color: 'serious', kind: 'rect'}, {name: 'power cap', color: 'mute', kind: 'rect'}, {name: 'other', color: 'warn', kind: 'rect'}]);
     } else if (M.ref) legend(c, [{name: 'per card', color: 's1'}, {name: 'limit', color: 'ink2', w: 1, dash: true}]);
-    setSpec(c, {type: 'strips', rows, xmin, xmax, xkind: rel ? 'rel' : 'time', ymin, ymax, yfmt: M.fmt || (v => v), gap: GPU_BIN * 3, rowH: n > 8 ? 20 : 24});
+    if (!M.flags) c.capEl.textContent = M.cap + ` Each row spans ${M.fmt(ymin)} to ${M.fmt(ymax)}.`;
+    setSpec(c, {type: 'strips', rows, xmin, xmax, xkind: rel ? 'rel' : 'time', ymin, ymax, yfmt: M.fmt || (v => v), gap: GPU_BIN * 3, rowH: n > 8 ? 22 : 30});
   }
 }
 function renderHost() {
@@ -1648,11 +1691,22 @@ async function tick(force) {
   catch (e) { console.error(e); }
   finally { busy = false; }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !STATIC) tick(); });
+function renderPick() {      // published mode: choose the run, and a second one to compare it with
+  if (!PUB) return;
+  const sel = (cur, none) => h('select', {'aria-label': none ? 'Compare with' : 'Run'}, none ? h('option', {value: ''}, 'no comparison') : null,
+    PUB.map(r => h('option', {value: r.name, selected: r.name === cur ? '' : null}, r.label || r.name)));
+  const a = sel(RUN_NAMES[0]), b = sel(RUN_NAMES[1], true);
+  const go = () => { const names = [a.value, b.value].filter((n, i, all) => n && all.indexOf(n) === i);
+    try { sessionStorage.setItem('monitor-runs', names.join(',')); } catch (e) {}
+    const hsh = '#run-' + names.join('-vs-'); if (location.hash === hsh) location.reload(); else location.hash = hsh; };
+  a.onchange = b.onchange = go;
+  $('#pick').replaceChildren(h('span', {}, 'show'), a, h('span', {}, 'against'), b);
+}
 setInterval(() => { renderTop(); }, 1000);
-readPalette(); applyTheme(); renderSymptoms();
+readPalette(); applyTheme(); renderSymptoms(); renderPick();
 if (!RUNS.length) render(true);
-else tick(true).then(() => { setInterval(tick, POLL); });
+else tick(true).then(() => { if (!STATIC) setInterval(tick, POLL); });
 let filmW = 0;
 new ResizeObserver(() => { const w = $('#film').clientWidth; if (Math.abs(w - filmW) > 40) { filmW = w; renderFilm(true); } }).observe($('#filmcard'));
 </script>
