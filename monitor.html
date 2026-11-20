@@ -364,7 +364,7 @@ function nearestIdx(xs, ys, v) {
 const THEME_KEY = 'tinydit-monitor-theme';
 let themePref = Q.get('theme') || (() => { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } })() || 'auto';
 function applyTheme() {
-  if (themePref === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = themePref;
+  if (!PUB) { if (themePref === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = themePref; }
   $('#theme').textContent = themePref; $('#theme').title = 'Colour theme: ' + themePref + ' (click to change)';
   readPalette(); repaintAll();
 }
@@ -374,6 +374,8 @@ $('#theme').onclick = () => {
   applyTheme();
 };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readPalette(); repaintAll(); });
+// a published copy follows its host's theme (the host sets data-theme on the root); the page's own switch is hidden there
+if (PUB) { $('#theme').style.display = 'none'; new MutationObserver(() => { readPalette(); repaintAll(); }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']}); }
 let PAL = {};
 function readPalette() {
   const cs = getComputedStyle(document.documentElement);
