@@ -13,10 +13,15 @@
 # does the same but torchrun (2.11) kills the ranks 30 s later, which a checkpoint written during a validation or a
 # first compile of a bucket may not beat.
 #
-# Killing one rank by hand (kill -9 <pid of a rank>): the other ranks block in the next gradient all-reduce. torchrun
-# sees the dead worker, sends the others SIGTERM and then SIGKILL, and exits with an error (no restarts: --max-restarts
-# 0). No checkpoint is written then, since rank 0 is stuck in the collective: the same command resumes from the last
-# periodic checkpoint (every 2,500 steps, so at most that many steps are lost).
+# Killing one rank by hand (kill -9 <pid of a rank>): the others fail in the next gradient all-reduce (gloo: at once,
+# "Connection reset by peer"; nccl may block there until torchrun, which sees the dead worker, kills them 30 s later)
+# and torchrun exits 1 (no restarts: --max-restarts 0). No checkpoint is written: the same command resumes from the
+# last periodic one (every 2,500 steps, so at most that many steps are lost).
+#
+# Drills, appended to the command, and what they show in metrics.jsonl:
+#   --drill same-seed       every rank draws rank 0's rows and noise: rank_loss equal on all ranks
+#   --drill slow-data=MS    the loader sleeps MS per batch: rank_prep_ms ~MS, rank_ms.wait up on every rank, ips down
+#   --drill slow-rank=R:MS  rank R sleeps MS before its forward: its rank_fwd_ms up by MS, fwd_bwd up on every rank
 #
 # Monitoring: scripts/gpumon.py writes out/runs/$RUN/gpu.jsonl while this runs; serve the repo root with
 # `python -m http.server 8080` and open the monitoring page there.
