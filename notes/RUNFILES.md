@@ -38,7 +38,9 @@ update). Prompts come from `prompts/film512.tsv` (category, WxH, seed, prompt).
 ## scores.jsonl (written by the snapshot scorer, possibly on another machine and copied in)
 One object per scored snapshot: `step`, `seen`, `fid`, `fd_dino`, `fid_ppl`, `fd_dino_ppl` (people rows only), `clip`,
 `pickscore`, `hps`, `obj_acc`, `person_rate` (share of people captions whose image has a detected person), and optional
-further keys; the page plots every numeric key it finds.
+further keys; the page plots every numeric key it finds. `n` holds the number of images behind each group of scores
+(`fid`: generated = reference images, `ppl`: the people rows among them, `obj`: object prompts, `unseen`: held-out
+captions, `novel`: hand-written prompts); the page quotes them in each score's explanation.
 
 ## Further keys train.py writes (beyond the above)
 - meta.json: `res` (side of the square bucket).

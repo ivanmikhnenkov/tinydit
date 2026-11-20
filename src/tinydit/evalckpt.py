@@ -19,7 +19,7 @@ from .sample import generate, decode_chunked, render_sections, write_eval_assets
 
 @torch.no_grad()
 def evaluate(model, C, aem, EP, novel, out, step, lat_ch, eval_steps, cfg, shift, do_fid):
-    """model: the EMA weights in eval mode. -> {metric: value}; grids land in <out>/evals/."""
+    """model: the EMA weights in eval mode. -> {metric: value, "n": {score group: images}}; grids land in <out>/evals/."""
     from . import metrics
     null_ctx, null_msk = C.null()
 
@@ -55,6 +55,7 @@ def evaluate(model, C, aem, EP, novel, out, step, lat_ch, eval_steps, cfg, shift
         for ids in by.values():
             sc = fn(np.stack([imgs[i] for i in ids]), [txt[i] for i in ids]); out_ += sc
         return float(np.mean(out_))
+    rec["n"] = {"unseen": len(unseen_txt), "novel": len(novel or [])}     # images behind each score (not a score itself)
     rec["clip_unseen"] = per_shape(metrics.clip_score, unseen_imgs, unseen_txt)
     if novel: rec["clip_novel"] = float(np.mean(sc))
     for name, fn in (("pickscore", metrics.pickscore), ("hpsv2", metrics.hpsv2)):
@@ -73,14 +74,14 @@ def evaluate(model, C, aem, EP, novel, out, step, lat_ch, eval_steps, cfg, shift
                 img = gen_images([c for c, _ in vp_b], tuple(C.buckets[b]), 777)
                 gen += list(img); ref += [np.asarray(vi[j]) for _, j in vp_b]
                 ppl += [bool(C.rows[b][int(C.val_idx[b][j])].get("ppl")) for _, j in vp_b]
-            rec["fid"], rec["fd_dino"] = metrics.frechet(gen, ref)
+            rec["fid"], rec["fd_dino"] = metrics.frechet(gen, ref); rec["n"]["fid"] = len(gen)
             if C.has_ppl and sum(ppl) > 1:   # the people rows: their own FID, and how often a person is drawn at all
                 ip = [i for i, f in enumerate(ppl) if f]
                 rec["fid_ppl"], rec["fd_dino_ppl"] = metrics.frechet([gen[i] for i in ip], [ref[i] for i in ip])
-                rec["person_rate"], _ = metrics.object_accuracy([gen[i] for i in ip], ["person"] * len(ip))
+                rec["person_rate"], _ = metrics.object_accuracy([gen[i] for i in ip], ["person"] * len(ip)); rec["n"]["ppl"] = len(ip)
             op = metrics.object_prompts(4)
             img = gen_images([q for q, _ in op], (C.res, C.res), 99)
-            rec["obj_acc"], _ = metrics.object_accuracy(img, [c for _, c in op])
+            rec["obj_acc"], _ = metrics.object_accuracy(img, [c for _, c in op]); rec["n"]["obj"] = len(op)
         except Exception as ex: print(f"  (fid/obj skipped: {str(ex)[:100]})", flush=True)
     metrics.unload()
     return rec
