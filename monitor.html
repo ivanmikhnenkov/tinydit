@@ -110,6 +110,14 @@ h3.sub{font-size:14px;font-weight:600;margin:16px 0 6px}
 .ct{font-weight:600;font-size:13.5px}
 .cv{margin-left:auto;font-size:13px;color:var(--ink);white-space:nowrap}
 .tbtn{font-size:11px;padding:1px 6px;color:var(--ink2);margin-left:6px}
+.ibtn{flex:none;align-self:center;width:20px;height:20px;padding:0;border-radius:50%;font:italic 650 12px/18px Georgia,"Times New Roman",serif;color:var(--ink2);text-align:center}
+.info{margin:5px 0 8px;padding:9px 11px;background:var(--surf2);border-radius:8px;font-size:12.5px;line-height:1.45;color:var(--ink)}
+.info p{margin:0 0 7px}
+.info p:last-child{margin:0}
+.info b{font-weight:650}
+.info .foot{color:var(--ink2)}
+.card.mini .info{font-size:12px}
+[hidden]{display:none!important}
 .cap{color:var(--ink2);font-size:12.5px;margin:1px 0 4px}
 .card.mini .cap{display:none}
 .lg{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px;color:var(--ink2);margin-bottom:3px;min-height:4px}
@@ -289,8 +297,70 @@ const PHASE_NAME = {wait: 'waiting for data', data: 'waiting for data', text: 't
   fwd: 'forward', bwd: 'backward + sync', opt: 'optimizer + EMA'};
 const GROUP_ORDER = ['patchify', 'self_attn', 'cross_attn', 'mlp', 'mod', 'tokens', 'out'];
 const SCORE_NAME = {fid: 'FID', fd_dino: 'FD-DINOv2', fid_ppl: 'FID', fd_dino_ppl: 'FD-DINOv2', clip: 'CLIP score',
-  pickscore: 'PickScore', hps: 'HPS', obj_acc: 'Object accuracy', clip_novel: 'CLIP score, own prompts',
-  pickscore_novel: 'PickScore, own prompts', hps_novel: 'HPS, own prompts', person_rate: 'Person detected'};
+  pickscore: 'PickScore', hps: 'HPSv2.1', obj_acc: 'Object accuracy', clip_novel: 'CLIP score, own prompts',
+  pickscore_novel: 'PickScore, own prompts', hps_novel: 'HPSv2.1, own prompts', person_rate: 'Person detected'};
+// The explanation behind each score's "i" button: [label, text] pairs. {fid} {ppl} {obj} {unseen} {novel} are the image
+// counts the scorer wrote into scores.jsonl ("n"); a [bracketed] part is dropped when its count is missing. The noise figures are one pair of 1,300-step runs that differed only in seed.
+const SET_UNSEEN = 'Captions of held-out images, 4 per image shape, one image each[: {unseen} images]. They read like the training captions.';
+const SET_NOVEL = 'Prompts written by hand, square images[: {novel} of them]. They ask for things the training captions do not contain, so a model that only copies the style of its data does worse here than on held-out captions.';
+const SCORE_INFO = {
+  fid: [
+    ['What it is', 'Fréchet Inception Distance. Every image goes through Inception-v3, an ImageNet classifier from 2015, and becomes 2,048 numbers. The score is the distance between the cloud of generated images and the cloud of real ones (their means and covariances). Zero would mean that network cannot tell the two sets apart.'],
+    ['Computed on', 'Images generated from the captions of held-out photos, against those photos, each pair in its own shape[: {fid} pairs].'],
+    ['How to read it', 'Lower is better. With a few thousand images the number is biased upward, so it is not comparable with published FIDs, which use 30,000 to 50,000 images. Compare snapshots on this page only. Two runs that differed only in seed were 0.6% apart.'],
+    ['What it misses', 'Inception sees textures and object classes. ImageNet has almost no classes of people, so a broken face or hand moves it little. It ignores the prompt entirely.']],
+  fd_dino: [
+    ['What it is', 'The same distance as FID, measured with DINOv2 (ViT-B, 768 numbers per image) instead of Inception. DINOv2 learned from 142 million images without labels and describes layout, parts and people much better. A 2023 study with human raters (Stein et al.) found its distances agree best with what people judge as realistic.'],
+    ['Computed on', 'The same generated and real images as FID[: {fid} pairs].'],
+    ['How to read it', 'Lower is better. This is the main quality score of the run. Its scale differs from FID (hundreds, not tens): never compare the two numbers with each other, and not with published FD-DINOv2 either, which uses the larger ViT-L and more images. Two runs that differed only in seed were 0.7% apart.'],
+    ['What it misses', 'Whether the image matches its prompt. It compares whole sets, so it cannot point at one bad image.']],
+  fid_ppl: [
+    ['What it is', 'FID on the people rows alone: the held-out photos whose caption mentions a person, and the images generated from those captions.'],
+    ['Computed on', 'The pairs whose caption mentions a person[: {ppl} of the {fid}].'],
+    ['How to read it', 'Lower is better. Fewer images make it noisier and push the number up, so compare it with its own earlier values, never with FID on all images. Seed to seed: 0.5%.'],
+    ['What it misses', 'The same as FID, and here it matters more: Inception describes people poorly. Trust FD-DINOv2 on people over this one.']],
+  fd_dino_ppl: [
+    ['What it is', 'FD-DINOv2 on the people rows alone: the held-out photos whose caption mentions a person, and the images generated from those captions.'],
+    ['Computed on', 'The pairs whose caption mentions a person[: {ppl} of the {fid}].'],
+    ['How to read it', 'Lower is better. This is the number the stop rule watches: the run goes on while it still improves between snapshots. Fewer images push the number up, so compare it with its own earlier values, never with FD-DINOv2 on all images. Seed to seed: 0.1%.'],
+    ['What it misses', 'It says the set of generated people looks more or less like real photos of people. It does not count fingers: one image with a bad hand barely moves it.']],
+  clip: [
+    ['What it is', 'CLIP (ViT-B/32) turns the image and its prompt into one vector each. The score is the cosine between them, averaged over the images. It asks one question: does the picture show what the text says?'],
+    ['Computed on', SET_UNSEEN],
+    ['How to read it', 'Higher is better. Values lie between about 0.15 and 0.35 and saturate early: once the right subject is drawn, little is left to gain. With so few images, changes under 1% are noise (seed to seed: 0.9%).'],
+    ['What it misses', 'Image quality: a blurry or deformed picture of the right thing scores as high as a sharp one. CLIP reads only the first 77 tokens of a prompt and is weak on counts, positions and which attribute belongs to which object.']],
+  pickscore: [
+    ['What it is', 'A CLIP-H model fine-tuned on Pick-a-Pic: about half a million cases where a person saw two generated images for one prompt and picked the better one. The score predicts that pick, so it mixes prompt match with visual appeal.'],
+    ['Computed on', SET_UNSEEN],
+    ['How to read it', 'Higher is better. Values lie around 18 to 23. Changes under 0.15 are noise at this number of images.'],
+    ['What it misses', 'It learned the taste of people comparing outputs of 2022–23 models, mostly Stable Diffusion variants, and rewards a polished, saturated look. It does not check anatomy. The absolute value means little: watch the change.']],
+  hps: [
+    ['What it is', 'Human Preference Score v2.1: another CLIP-H model fine-tuned on human choices, here the HPD v2 set (798,000 choices over 434,000 pairs of images from many generators). Same idea as PickScore, other people and other data. When both move the same way, the change is more believable.'],
+    ['Computed on', SET_UNSEEN],
+    ['How to read it', 'Higher is better. Values lie between about 0.20 and 0.30. Changes under 0.005 are noise at this number of images (seed to seed: 0.004).'],
+    ['What it misses', 'Like PickScore it scores the overall look for the prompt and favours a clean, aesthetic style. It does not check anatomy or count objects.']],
+  obj_acc: [
+    ['What it is', 'Can the model draw a named thing so that a detector recognises it? For each of the 80 COCO classes, from person and bicycle to toothbrush, it generates "a photo of a {class}" with 4 seeds. A Faster R-CNN detector trained on COCO must find that class with confidence 0.5 or more.'],
+    ['Computed on', 'Square images, 80 classes × 4 seeds[: {obj} images].'],
+    ['How to read it', 'Higher is better. One image is 0.3 points, so a change of one point is noise (seed to seed: 0.3 points). The data is 58% people: this panel is the check that objects are not lost meanwhile.'],
+    ['What it misses', 'Quality (a crude but recognisable dog passes), counts, colours, positions, and everything outside the 80 classes.']],
+  person_rate: [
+    ['What it is', 'On the images generated from the people captions, the share in which the same detector finds a person (confidence 0.5 or more).'],
+    ['Computed on', 'The images generated from the people captions[, {ppl} of them]. They are the same ones the people FID uses.'],
+    ['How to read it', 'Higher is better. It is a floor check: a person was drawn at all. It is high before any training, so expect a flat line; a fall would mean people are being lost.'],
+    ['What it misses', 'Whether the face, the hands and the body are right. FD-DINOv2 on people measures that for the set as a whole; a judge model that fails single images comes after the run.']],
+};
+for (const k of ['clip', 'pickscore', 'hps']) SCORE_INFO[k + '_novel'] = SCORE_INFO[k].map(([l, t]) => [l, l === 'Computed on' ? SET_NOVEL : t]);
+SCORE_INFO.clip_novel[2] = ['How to read it', SCORE_INFO.clip[2][1].replace('0.9%', '0.3%')];
+SCORE_INFO.hps_novel[2] = ['How to read it', SCORE_INFO.hps[2][1].replace('0.004', '0.003')];
+function scoreInfo(k) {
+  const n = RUNS.map(r => [...r.S].reverse().find(o => o.n && typeof o.n === 'object')).find(Boolean)?.n || {};
+  const fill = t => t.replace(/\[([^\]]*)\]/g, (_, seg) => { let ok = true; const out = seg.replace(/\{(\w+)\}/g, (_, q) => fin(num(n[q])) ? fmtInt(num(n[q])) : (ok = false, '')); return ok ? out : ''; });
+  const c = (RUNS.map(r => (r.meta || {}).config).find(Boolean)) || {}, sh = c.sample_shift ?? c.shift;
+  const how = ['EMA weights', fin(num(c.eval_steps)) ? `${c.eval_steps} sampling steps` : '', fin(num(c.cfg)) ? `guidance ${c.cfg}` : '', fin(num(sh)) ? `sampling shift ${sh}` : ''].filter(Boolean).join(', ');
+  return [...(SCORE_INFO[k] || [['What it is', 'A score the scorer wrote that this page has no description for.']]).map(([l, t]) => h('p', null, h('b', null, l + '. '), fill(t))),
+    h('p', {class: 'foot'}, `All scores: ${how}, the same seeds at every snapshot, so the same noise is drawn each time.`)];
+}
 // what each score is computed on (the scorer, tinydit.evalckpt)
 const SCORE_ON = k => /_novel$/.test(k) ? 'hand-written prompts, square' : /^(clip|pickscore|hps)$/.test(k) ? 'held-out captions, 4 per bucket'
   : /_ppl$/.test(k) ? 'held-out images whose caption has a person' : /^(fid|fd_dino)$/.test(k) ? 'all held-out images' : k === 'obj_acc' ? 'named objects found by the detector' : '';
@@ -605,11 +675,14 @@ function card(parent, key, title, cap, opt = {}) {
   const el = h('div', {class: 'card' + (opt.wide ? ' wide' : '') + (opt.mini ? ' mini' : ''), id: 'c-' + key});
   const val = h('div', {class: 'cv'});
   const tb = h('button', {type: 'button', class: 'tbtn', title: 'Show the numbers as a table', 'aria-pressed': 'false'}, 'table');
-  const head = h('div', {class: 'ch'}, h('div', {class: 'ct'}, title), val, opt.noTable ? null : tb);
+  const ib = h('button', {type: 'button', class: 'ibtn', title: 'What this is and how to read it', 'aria-label': 'About ' + title, 'aria-expanded': 'false', hidden: true}, 'i');
+  const info = h('div', {class: 'info', hidden: true});
+  const head = h('div', {class: 'ch'}, h('div', {class: 'ct'}, title), ib, val, opt.noTable ? null : tb);
   const capEl = h('div', {class: 'cap'}, cap || '');
   const lg = h('div', {class: 'lg'}), body = h('div', {class: 'cb'}), note = h('div', {class: 'empty'});
-  el.append(head, capEl, lg, body, note); parent.append(el);
-  c = {key, el, val, lg, body, note, capEl, spec: null, table: false, opt};
+  el.append(head, capEl, info, lg, body, note); parent.append(el);
+  c = {key, el, val, lg, body, note, capEl, ib, info, infoFn: null, spec: null, table: false, opt};
+  ib.onclick = () => { const open = info.hidden; info.hidden = !open; ib.classList.toggle('on', open); ib.setAttribute('aria-expanded', open); if (open && c.infoFn) info.replaceChildren(...c.infoFn()); };
   body._card = c; CARD_RO.observe(body);
   tb.onclick = () => { c.table = !c.table; tb.classList.toggle('on', c.table); tb.setAttribute('aria-pressed', c.table); paint(c); };
   CARDS.set(key, c); return c;
@@ -641,6 +714,8 @@ function paint(c) {
 }
 // a card painted before its grid row filled up keeps a canvas of the old width, and a stopped run is never polled again:
 // repaint a card whenever its canvas is shown at another width than it was drawn for
+// an "i" button on the card that opens an explanation; fn() -> nodes, called when opened and on each render while open
+function setInfo(c, fn) { c.infoFn = fn; c.ib.hidden = false; if (!c.info.hidden) c.info.replaceChildren(...fn()); }
 const CARD_RO = new ResizeObserver(es => { for (const e of es) { const c = e.target._card, cv = c && c.cv;
   if (cv && c.spec && c.body.contains(cv) && Math.abs((cv.clientWidth || 0) - (cv._w || 0)) > 1) requestAnimationFrame(() => { if (c.spec && c.el.isConnected) paint(c); }); } });
 let lastWidth = 0;
@@ -1252,6 +1327,7 @@ function renderScores() {
     c.val.textContent = AB ? '' : fin(lv) ? fmtNum(lv, 4) : '';
     c.capEl.textContent = [AB ? series.map((s, i) => RUNS[i].tag + ' ' + last(s.y)).join(', ') : '', dir, SCORE_ON(k), a.length > 1 ? `${AB ? RUNS[0].tag + ' ' : ''}${lv - a[0] >= 0 ? '+' : ''}${fmtNum(lv - a[0], 3)} since ${fmtK(series[0].x[0])} images` : '', k === 'person_rate' ? 'share of people prompts whose image shows a detected person' : ''].filter(Boolean).join(' · ');
     setSpec(c, {type: 'line', h: 130, xkind: 'seen', series});
+    setInfo(c, () => scoreInfo(k));
   }
 }
 
