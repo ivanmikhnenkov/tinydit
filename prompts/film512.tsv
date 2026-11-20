@@ -1,0 +1,33 @@
+# category	WxH	seed	prompt   (fixed prompts and seeds, sampled before training and every N steps)
+portrait	416x640	1000	A close-up portrait of an elderly fisherman with a weathered face and a grey beard, wearing a yellow raincoat, overcast light
+portrait	416x640	1001	A studio portrait of a young woman with freckles and curly red hair, soft window light from the left, plain grey background
+portrait	448x576	1002	A smiling man in his thirties with glasses and a navy sweater sitting in a cafe, shallow depth of field
+portrait	448x576	1003	A black-and-white portrait of a woman in her sixties with short silver hair, looking directly at the camera
+full body	416x640	1004	A full-body photo of a woman in a red summer dress walking along a beach at sunset
+full body	416x640	1005	A man in a dark suit standing on a city street at night, neon signs behind him
+full body	416x640	1006	A teenage boy on a skateboard in mid-air in a concrete skate park
+full body	448x576	1007	A ballet dancer in a white tutu stretching at the barre in a sunlit studio
+group	640x416	1008	Four friends laughing around a wooden table in a restaurant, plates of pasta and glasses of wine
+group	640x416	1009	A father and his young daughter building a sandcastle on a beach
+group	576x448	1010	Two businesswomen shaking hands in a bright modern office
+group	640x416	1011	A crowd of runners at the start line of a city marathon
+hands and action	512x512	1012	Close-up of two hands kneading bread dough on a floured wooden table
+hands and action	512x512	1013	A woman playing an acoustic guitar, close-up on her hands and the strings
+hands and action	576x448	1014	A chef slicing vegetables with a large knife in a restaurant kitchen
+hands and action	448x576	1015	A child holding a red balloon in a park, looking up at it
+objects	512x512	1016	A bowl of ramen with a soft-boiled egg, seen from above on a dark wooden table
+objects	512x512	1017	A vintage film camera on a stack of old books next to a cup of coffee
+objects	512x512	1018	Three green apples on a white plate beside a black coffee cup
+objects	576x448	1019	A red vintage car parked in front of a white house with blue shutters
+scenes	640x416	1020	A snowy mountain lake at sunrise with pine trees reflected in still water
+scenes	416x640	1021	A narrow cobblestone street in an old European town after rain, warm street lamps
+scenes	640x416	1022	A modern living room with a grey sofa, a large window and a wooden floor
+scenes	640x416	1023	A field of sunflowers under a dramatic stormy sky
+light and composition	448x576	1024	A woman reading a book by a window. She has long dark hair and wears a cream knitted sweater. A cup of tea sits on the windowsill beside a small potted plant. The scene is backlit by low golden evening light that outlines her hair, and the background is softly blurred. The photo is taken from a low angle, slightly to her left.
+light and composition	640x416	1025	A street musician playing a saxophone on a bridge. He wears a brown leather jacket and a flat cap. Behind him the city skyline is out of focus. The lighting is cool blue twilight, with warm light from a street lamp on his face. He stands in the right third of the frame, seen from the side.
+light and composition	448x576	1026	A portrait of a man lit from one side by hard light, half of his face in deep shadow, black background
+light and composition	640x416	1027	A wide-angle photo from a low angle of a cyclist on an empty road, long shadows at sunset
+hard cases	512x512	1028	A wooden sign that says OPEN hanging on a glass shop door
+hard cases	512x512	1029	A golden retriever wearing sunglasses sitting on a yellow armchair
+hard cases	512x512	1030	A blue cube on top of a red sphere on a white table
+hard cases	512x512	1031	An astronaut riding a horse on a beach

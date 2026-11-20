@@ -199,6 +199,7 @@ class TinyDiT(nn.Module):
 
 
 CONFIGS = {
+    "micro":  dict(dim=64,   depth=6,  heads=2),      # CPU tests of the training code, not a model
     "tiny":   dict(dim=384,  depth=8,  heads=6),
     "small":  dict(dim=640,  depth=12, heads=10),
     "base":   dict(dim=768,  depth=12, heads=12),
