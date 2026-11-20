@@ -48,5 +48,6 @@ trap 'kill $MON 2>/dev/null' EXIT
 if [ "$NGPU" = 1 ]; then
   python -m tinydit.train "${ARGS[@]}" "$@" 2>&1 | tee -a out/runs/$RUN/train.log
 else
-  torchrun --standalone --nproc-per-node $NGPU --max-restarts 0 -m tinydit.train "${ARGS[@]}" "$@" 2>&1 | tee -a out/runs/$RUN/train.log
+  # "--" ends torchrun's own options: without it torch 2.11's torchrun rejects --run as an ambiguous prefix of its --run-path/--run_path
+  torchrun --standalone --nproc-per-node $NGPU --max-restarts 0 -m -- tinydit.train "${ARGS[@]}" "$@" 2>&1 | tee -a out/runs/$RUN/train.log
 fi
