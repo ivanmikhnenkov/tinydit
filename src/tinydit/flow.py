@@ -43,12 +43,12 @@ def dispersive(feat: torch.Tensor, tau: float = 0.5) -> torch.Tensor:
 
 
 def loss(model, z, ctx, ctx_mask=None, t_mode="logit_normal", t_mean=0.0,
-         w_cos=1.0, w_disp=0.5, disp_tau=0.5):
-    """z: (B,C,H,W) whitened latent | ctx: (B,L,D) text (already CFG-dropped)
-    -> total, t, per-sample mse (B,), dict of component means"""
+         w_cos=1.0, w_disp=0.5, disp_tau=0.5, t=None, e=None):
+    """z: (B,C,H,W) whitened latent | ctx: (B,L,D) text (already CFG-dropped) | t, e: given timesteps and noise
+    (a test feeds the same ones to two setups), else drawn here -> total, t, per-sample mse (B,), dict of component means"""
     b = z.shape[0]
-    t = sample_t(b, z.device, t_mode, m=t_mean)
-    e = torch.randn_like(z)
+    t = sample_t(b, z.device, t_mode, m=t_mean) if t is None else t
+    e = torch.randn_like(z) if e is None else e
     tt = t.view(b, 1, 1, 1)
     x_t = (1 - tt) * e + tt * z
     target = z - e
@@ -64,6 +64,9 @@ def loss(model, z, ctx, ctx_mask=None, t_mode="logit_normal", t_mean=0.0,
         cosl = (1 - F.cosine_similarity(v.float().flatten(1), target.flatten(1), dim=1)).mean()
         total = total + w_cos * cosl; parts["cos"] = cosl.detach()
     if w_disp > 0:
+        # Under DDP this repels each rank's own samples only. The MSE and cosine terms are means over samples, so
+        # averaging the ranks' gradients gives the global batch's gradient exactly; a log-mean over pairs does not
+        # split that way, and gathering features across ranks to fix it would cost a collective in the forward.
         dl = dispersive(feat, disp_tau)
         total = total + w_disp * dl; parts["disp"] = dl.detach()
     return total, t, per, parts

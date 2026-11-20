@@ -84,6 +84,32 @@ def pick_sentences(sents: list[str], ntok: list[int], rng, budget: int = MAX_LON
     return " ".join(sents[i] for i in sorted(keep))
 
 
+def tokenize_mixed(tok, captions: list[str], is_long, max_long=MAX_LONG, max_short=MAX_SHORT):
+    """The CPU half of embed_mixed, for the data loader's thread: -> [(row indices, input_ids, attention_mask)],
+    long sub-batch first, each padded to its own longest member."""
+    import torch
+    parts = []
+    for flag, max_len in ((True, max_long), (False, max_short)):
+        idx = [i for i, f in enumerate(is_long) if f == flag]
+        if idx:
+            b = tok([captions[i] for i in idx], padding="longest", truncation=True, max_length=max_len, return_tensors="pt")
+            parts.append((torch.tensor(idx), b.input_ids, b.attention_mask))
+    return parts
+
+
+def encode_parts(enc, parts, n: int, width: int, device="cuda"):
+    """The GPU half: T5 on each sub-batch, scattered into a fixed (n, width, 768) fp32 context and (n, width) mask."""
+    import torch
+    emb = torch.zeros(n, width, D_MODEL, device=device)
+    msk = torch.zeros(n, width, device=device, dtype=torch.bool)
+    with torch.no_grad():
+        for idx, ids, am in parts:
+            idx, ids, am = (x.to(device, non_blocking=True) for x in (idx, ids, am))
+            e = enc(input_ids=ids, attention_mask=am).last_hidden_state
+            emb[idx, :e.shape[1]] = e.float(); msk[idx, :e.shape[1]] = am.bool()
+    return emb, msk
+
+
 def embed_mixed(tok, enc, captions: list[str], is_long, device="cuda",
                 max_long=MAX_LONG, max_short=MAX_SHORT):
     """Encode long and short captions as separate sub-batches, then scatter into one
