@@ -7,7 +7,11 @@
 #
 # Restarts: the same command continues from out/runs/$RUN/ckpt_last.pt when it exists (--resume wins over --init), with
 # the optimizer, EMA, step and image count; --steps and --decay-start come from this command, so a resume can change
-# them. SIGTERM or Ctrl-C to torchrun: all ranks stop together within 10 steps and rank 0 writes ckpt_last.pt.
+# them. To stop, signal the ranks, not torchrun:
+#   pkill -TERM -P $(pgrep -of "torchrun .*--run s512")        # one-GPU arm: pkill -TERM -f "tinydit.train --run s512_ps05"
+# all ranks stop together within 10 steps, rank 0 writes ckpt_last.pt, torchrun exits 0. SIGTERM or Ctrl-C to torchrun
+# does the same but torchrun (2.11) kills the ranks 30 s later, which a checkpoint written during a validation or a
+# first compile of a bucket may not beat.
 #
 # Killing one rank by hand (kill -9 <pid of a rank>): the other ranks block in the next gradient all-reduce. torchrun
 # sees the dead worker, sends the others SIGTERM and then SIGKILL, and exits with an error (no restarts: --max-restarts

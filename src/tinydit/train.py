@@ -407,7 +407,10 @@ def main():
         if stop:
             if main0: save_full(step + 1); log(step=step + 1, event="stop")
             print(f"[stopped] checkpoint at step {step+1}", flush=True); stopped = True; break
-    if main0 and not stopped: save_full(a.steps); save_ema(a.steps); log(step=a.steps, event="stop", done=True)
+    if main0 and not stopped:                                    # the last step's files, unless the loop just wrote them
+        if a.steps % a.ckpt_every: save_full(a.steps)
+        if not (a.ema_snapshot_every and a.steps % a.ema_snapshot_every == 0): save_ema(a.steps)
+        log(step=a.steps, event="stop", done=True)
     if ddp: dist.barrier(); dist.destroy_process_group()
     print("done", flush=True)
 
