@@ -11,7 +11,7 @@ set -eu
 M=${1:-out/models}
 apt-get update -qq >/dev/null && apt-get install -y -qq gcc rsync curl >/dev/null
 pip install -q --break-system-packages "transformers>=4.57" "diffusers>=0.36" "safetensors>=0.5" "sentencepiece>=0.2" \
-    "pillow>=11" "scipy>=1.11" "open_clip_torch>=2.24" "pytorch-fid>=0.3"
+    "pillow>=11" "scipy>=1.11" "open_clip_torch>=2.24" "pytorch-fid>=0.3" "pyarrow>=19"
 g() { [ -s "$2" ] || curl -sL --fail --retry 3 -o "$2" "$1"; }
 mkdir -p $M/t5 $M/flux2 $M/tinydit256
 T5=https://huggingface.co/google/flan-t5-base/resolve/main
