@@ -11,18 +11,24 @@ from . import ae as AE, text as T, schedule
 from .model import TinyDiT, CONFIGS
 
 
-def load_model(ckpt_path, latent_ch, config, use_ema=True, device="cuda"):
-    """Loads either a full training checkpoint (.pt with model/ema) or a bf16 EMA snapshot (.safetensors)."""
-    m = TinyDiT(latent_ch=latent_ch, ctx_dim=T.D_MODEL, **CONFIGS[config]).to(device)
+def load_model(ckpt_path, latent_ch, config, use_ema=True, device="cuda", pos_scale=None):
+    """Loads either a full training checkpoint (.pt with model/ema) or a bf16 EMA snapshot (.safetensors).
+    pos_scale: the RoPE position scale the weights were trained with; None takes the checkpoint's (1.0 if absent)."""
     if ckpt_path.endswith(".safetensors"):
+        from safetensors import safe_open
         from safetensors.torch import load_file
+        with safe_open(ckpt_path, "pt") as f: md = f.metadata() or {}
+        m = TinyDiT(latent_ch=latent_ch, ctx_dim=T.D_MODEL, pos_scale=pos_scale or float(md.get("pos_scale", 1.0)),
+                    **CONFIGS[config]).to(device)
         sd = {k: v.to(device) for k, v in load_file(ckpt_path).items()}
         m.load_state_dict({k: v.to(m.state_dict()[k].dtype) for k, v in sd.items()}); m.eval()
-        return m, 0
+        return m, int(md.get("step", 0))
     ck = torch.load(ckpt_path, map_location=device)
+    m = TinyDiT(latent_ch=latent_ch, ctx_dim=T.D_MODEL, pos_scale=pos_scale or ck.get("config", {}).get("pos_scale", 1.0),
+                **CONFIGS[config]).to(device)
     sd = ck["model"]
     if use_ema and "ema" in ck:
-        ema = {k: v.to(device) for k, v in ck["ema"].items()}
+        ema = {k: v.to(device) for k, v in ck["ema"].get("shadow", ck["ema"]).items()}
         sd = {k: (ema[k].to(v.dtype) if k in ema else v) for k, v in sd.items()}
     m.load_state_dict(sd); m.eval()
     return m, ck.get("step", 0)
@@ -174,6 +180,7 @@ def main():
     p.add_argument("--shift", type=float, default=2.8); p.add_argument("--seed", type=int, default=0)
     p.add_argument("--cols", type=int, default=4); p.add_argument("--raw", action="store_true")
     p.add_argument("--no-clip", action="store_true")
+    p.add_argument("--pos-scale", type=float, default=None, help="RoPE position scale (default: the checkpoint's)")
     a = p.parse_args()
     sets = []
     for spec in a.sets:
@@ -187,7 +194,7 @@ def main():
     embs = [T.embed_mixed(tok, enc, ps, [len(x.split()) > 30 for x in ps]) for _, ps in sets]
     nctx, nmsk = T.embed(tok, enc, [""], T.MAX_SHORT)
     del enc; torch.cuda.empty_cache()
-    model, step = load_model(a.ckpt, lat_ch, a.config, use_ema=not a.raw)
+    model, step = load_model(a.ckpt, lat_ch, a.config, use_ema=not a.raw, pos_scale=a.pos_scale)
     zs = [generate(model, c.float(), m, nctx.float(), nmsk, lat_ch, H // 8, W // 8, a.steps, a.cfg, a.seed, a.shift)
           for c, m in embs]
     del model; torch.cuda.empty_cache()
