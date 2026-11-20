@@ -1,6 +1,6 @@
 """A synthetic cache in the training layout (notes/CONTRACTS.md), for testing the trainer without the real one:
-random latents, word-salad captions with their per-sentence T5 token counts (long_tok), six sources with weights,
-val rows and val images.
+random latents, word-salad captions with their per-sentence T5 token counts (long_tok), a people flag (ppl), six
+sources with weights, val rows and val images.
 
     python scripts/synth_cache.py out/cache/synth512 --res 512 --n 4000 --tok out/models/t5
     python scripts/synth_cache.py CACHE --res 128 --n 400 --tok TOKDIR --tiny-t5 MODELS/t5     # CPU tests: a 1-layer T5
@@ -46,7 +46,7 @@ def main():
         val = nval[s] < a.val; nval[s] += val
         rows[b].append({"src": s, "id": str(i), "long": longs, "short": [sentence(rng, 4, 12)],
                         "long_tok": [T.sentence_tokens(tok, T.split_sentences(c)) for c in longs],
-                        "crop": 0.0, "w": buckets[b][0], "h": buckets[b][1], "val": bool(val)})
+                        "crop": 0.0, "w": buckets[b][0], "h": buckets[b][1], "val": bool(val), "ppl": bool(rng.random() < 0.4)})
     os.makedirs(a.root, exist_ok=True)
     for b, (w, h) in buckets.items():
         d = os.path.join(a.root, b); os.makedirs(d, exist_ok=True)

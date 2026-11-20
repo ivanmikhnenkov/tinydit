@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# scripts/train512.sh [extra train.py args]: the 512 px stage, continued from the 256 px weights. Run from the repo root.
+#
+#   RUN=s512 bash scripts/train512.sh                                  # every GPU of the box, DDP, 24 per GPU
+#   NGPU=1 CUDA_VISIBLE_DEVICES=3 RUN=s512_ps05 bash scripts/train512.sh --pos-scale 0.5   # a one-GPU arm
+#   RUN=s512 STEPS=60000 DECAY_START=50000 bash scripts/train512.sh    # resume with a linear decay to zero from 50k
+#
+# Restarts: the same command continues from out/runs/$RUN/ckpt_last.pt when it exists (--resume wins over --init), with
+# the optimizer, EMA, step and image count; --steps and --decay-start come from this command, so a resume can change
+# them. SIGTERM or Ctrl-C to torchrun: all ranks stop together within 10 steps and rank 0 writes ckpt_last.pt.
+#
+# Killing one rank by hand (kill -9 <pid of a rank>): the other ranks block in the next gradient all-reduce. torchrun
+# sees the dead worker, sends the others SIGTERM and then SIGKILL, and exits with an error (no restarts: --max-restarts
+# 0). No checkpoint is written then, since rank 0 is stuck in the collective: the same command resumes from the last
+# periodic checkpoint (every 2,500 steps, so at most that many steps are lost).
+#
+# Monitoring: scripts/gpumon.py writes out/runs/$RUN/gpu.jsonl while this runs; serve the repo root with
+# `python -m http.server 8080` and open the monitoring page there.
+set -u
+cd "$(dirname "$0")/.."
+NGPU=${NGPU:-$(nvidia-smi -L | wc -l)}
+RUN=${RUN:-s512}; CACHE=${CACHE:-out/cache/c512}; MODELS=${MODELS:-out/models}
+INIT=${INIT:-$MODELS/tinydit256/model.safetensors}
+BS=${BS:-24}; ACCUM=${ACCUM:-1}; LR=${LR:-1e-4}; WARMUP=${WARMUP:-1000}
+STEPS=${STEPS:-100000}; DECAY_START=${DECAY_START:--1}           # -1: constant after warm-up; decay later by a resume
+SHIFT=${SHIFT:-5.66}            # flow.py's rule alpha = sqrt(latent values / 4096): 2.8 at 256 px, 5.66 for 64x64x32
+POS_SCALE=${POS_SCALE:-1.0}
+export PYTHONPATH=src PYTHONUNBUFFERED=1 OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} TOKENIZERS_PARALLELISM=false
+ARGS=(--run $RUN --cache $CACHE --models $MODELS --config run1 --init $INIT --resume out/runs/$RUN/ckpt_last.pt
+      --bs $BS --accum $ACCUM --lr $LR --warmup $WARMUP --steps $STEPS --decay-start $DECAY_START --shift $SHIFT
+      --pos-scale $POS_SCALE --log-every 20 --val-every 500 --film-every 1000 --health-every 100 --ckpt-every 2500
+      --ema-snapshot-every 13000
+      ${USD_PER_HOUR:+--usd-per-hour $USD_PER_HOUR} --single-gpu-ips ${SINGLE_GPU_IPS:-95} --expected-ips ${EXPECTED_IPS:-636})
+mkdir -p out/runs/$RUN
+python scripts/gpumon.py out/runs/$RUN & MON=$!
+trap 'kill $MON 2>/dev/null' EXIT
+if [ "$NGPU" = 1 ]; then
+  python -m tinydit.train "${ARGS[@]}" "$@" 2>&1 | tee -a out/runs/$RUN/train.log
+else
+  torchrun --standalone --nproc-per-node $NGPU --max-restarts 0 -m tinydit.train "${ARGS[@]}" "$@" 2>&1 | tee -a out/runs/$RUN/train.log
+fi
