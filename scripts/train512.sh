@@ -27,7 +27,7 @@
 # SINGLE_GPU_IPS and EXPECTED_IPS, when set, go into meta.json for the page that reads these files.
 set -u
 cd "$(dirname "$0")/.."
-NGPU=${NGPU:-$(nvidia-smi -L | wc -l)}
+NGPU=${NGPU:-$(python -c "import torch; print(torch.cuda.device_count())")}   # the GPUs CUDA_VISIBLE_DEVICES leaves
 RUN=${RUN:-s512}; CACHE=${CACHE:-out/cache/c512}; MODELS=${MODELS:-out/models}
 INIT=${INIT:-$MODELS/tinydit256/model.safetensors}
 BS=${BS:-24}; ACCUM=${ACCUM:-1}; LR=${LR:-1e-4}; WARMUP=${WARMUP:-1000}
