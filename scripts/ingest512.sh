@@ -13,6 +13,7 @@
 #   WORKERS  decode processes per lane (default (cores - 2 per GPU) / ngpu)    BATCH  AE batch (default 32)
 #   PREFETCH shards downloaded ahead per lane (default 3)                     SOURCES  subset, in this order
 #   AUX      caption and metadata files shared by the lanes (default <cache_dir>/_aux)
+#   AE_DTYPE fp32 (default: fp32 weights under bf16 autocast, the 256 px run's encode) or bf16 (~1.9x faster)
 #   STATS    the pretrained model's stats.json, copied as the cache's stats.json (default $MODELS/tinydit256/stats.json)
 #   TINYDIT_CURL_OPTS  extra curl options (e.g. -4)
 set -uo pipefail
@@ -28,6 +29,7 @@ export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 PY=${PYTHON:-python}
 WORKERS=${WORKERS:-$(( ($(nproc) - 2 * NGPU) / NGPU ))}
 BATCH=${BATCH:-32}
+AE_DTYPE=${AE_DTYPE:-fp32}
 PREFETCH=${PREFETCH:-3}
 AUX=${AUX:-$CACHE/_aux}
 SOURCES=${SOURCES:-"pexels megalith ccby openimages coco flux"}
@@ -46,7 +48,7 @@ lane() {
     extra=(); [ "$s" = pexels ] && extra=(--shards-dir "$SHARDS/pexels")
     echo "$(date -u +%H:%M:%S) lane $i: $s target $tgt" >> "$CACHE/logs/lanes.log"
     "$PY" -m tinydit.ingest "$s" --res 512 --cache "$CACHE" --part "$i/$NGPU" --device "cuda:$i" --target "$tgt" \
-      --workers "$WORKERS" --batch "$BATCH" --prefetch "$PREFETCH" --models "$MODELS" --aux "$AUX" "${extra[@]}" \
+      --workers "$WORKERS" --batch "$BATCH" --ae-dtype "$AE_DTYPE" --prefetch "$PREFETCH" --models "$MODELS" --aux "$AUX" "${extra[@]}" \
       >> "$CACHE/logs/${s}_p$i.log" 2>&1 || { echo "$(date -u +%H:%M:%S) lane $i: $s FAILED" >> "$CACHE/logs/lanes.log"; return 1; }
   done
 }

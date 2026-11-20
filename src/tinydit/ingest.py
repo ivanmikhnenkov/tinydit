@@ -232,12 +232,15 @@ class SubCache:
 
 class Encoder:
     """Batches decoded images per bucket and pushes them through the frozen FLUX.2 AE."""
-    def __init__(self, cache: SubCache, batch=64, models="out/models", device="cuda"):
+    def __init__(self, cache: SubCache, batch=64, models="out/models", device="cuda", dtype="fp32"):
+        """dtype fp32: fp32 weights under bf16 autocast (the 256 px run's latents); bf16: bf16 weights, ~1.9x
+        faster on the FLUX.2 AE at 512 px, latents differ by ~0.9% rms (group norms in bf16)."""
         import torch
         from . import ae as AE
         self.torch, self.AE, self.cache, self.batch, self.dev = torch, AE, cache, batch, device
+        self.dtype = torch.bfloat16 if dtype == "bf16" else torch.float32
         AE.fetch(AE_NAME, models)
-        self.ae = AE.load(AE_NAME, os.path.join(models, AE_NAME), device=device)
+        self.ae = AE.load(AE_NAME, os.path.join(models, AE_NAME), device=device, dtype=self.dtype)
         self.pending = {b: [] for b in cache.buckets}
         self.written = 0; self.gpu_s = 0.0; self.gpu_n = 0
 
@@ -254,7 +257,7 @@ class Encoder:
         if not items: return
         imgs = [it[0] for it in items]; rows = [it[1] for it in items]
         t0 = time.perf_counter()
-        x = self.torch.from_numpy(np.stack(imgs)).to(self.dev, non_blocking=True).float() / 127.5 - 1.0
+        x = (self.torch.from_numpy(np.stack(imgs)).to(self.dev, non_blocking=True).float() / 127.5 - 1.0).to(self.dtype)
         with self.torch.autocast("cuda", dtype=self.torch.bfloat16):
             z = self.AE.encode(self.ae, x)
         z = z.float().cpu().numpy().astype(np.float16)
@@ -680,6 +683,7 @@ def ingest_flux(cache_root, limit=0, target=1_200_000, capacity=1_300_000, worke
 # ================================================================== 512 px pipeline ======
 # ---- network: every download goes through curl (configurable options, resumable, atomic) --------
 _PROCS, _PROCS_LOCK = set(), threading.Lock()
+_STOP = threading.Event()                 # set when the process winds down: no new downloads, no retries
 
 
 def _is_hf(url):
@@ -701,6 +705,7 @@ def _curl_run(args, url, auth=False, capture=False):
 
 
 def _kill_children():
+    _STOP.set()
     with _PROCS_LOCK:
         for p in list(_PROCS):
             try: p.kill()
@@ -713,6 +718,7 @@ def download(url, out, auth=False, tries=4):
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     part = out + ".part"; rc = None
     for a in range(tries):
+        if _STOP.is_set(): raise RuntimeError("stopping")
         rc, _ = _curl_run(["-sSL", "--fail", "--retry", "5", "--retry-delay", "3", "--connect-timeout", "30",
                            "-C", "-", "-o", part], url, auth)
         if rc == 0:
@@ -1201,6 +1207,7 @@ def run_source(name, a):
     after it are cut on restart and redone."""
     import multiprocessing as mp, itertools
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false"); os.environ.setdefault("RAYON_NUM_THREADS", "2")
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     res = a.res; buckets = RES_BUCKETS[res]; part, nparts = a.part
     src = SOURCE_CLASSES[name](a)
     if a.group: src.group = a.group
@@ -1233,7 +1240,8 @@ def run_source(name, a):
         import torch
         torch.set_num_threads(max(1, a.threads))
         if a.device.startswith("cuda"): torch.cuda.set_device(torch.device(a.device))
-        enc = Encoder(cache, a.batch, a.models, a.device)
+        enc = Encoder(cache, a.batch, a.models, a.device, a.ae_dtype)
+        prog["ae_dtype"] = a.ae_dtype
         from transformers import AutoTokenizer
         from . import text as T
         tok = AutoTokenizer.from_pretrained(os.path.join(a.models, "t5"))
@@ -1251,7 +1259,8 @@ def run_source(name, a):
                     rate["dl_bytes"] += n; rate["dl_s"] += dt
                 return payload
             except Exception as ex:
-                _log(f"[{sub}] !! fetch {rel}: {type(ex).__name__}: {str(ex)[:160]}"); return None
+                if not stop.is_set(): _log(f"[{sub}] !! fetch {rel}: {type(ex).__name__}: {str(ex)[:160]}")
+                return None
 
         def producer():
             """Downloads up to --prefetch shards at once and hands them over in shard order; None = no more."""
@@ -1393,7 +1402,8 @@ def run_source(name, a):
         if not a.shards_dir and not a.keep_shards: shutil.rmtree(a.tmp, ignore_errors=True)
         short = t_part - cache.total
         checkpoint(prog["si"], prog["pos"], done=True, short=max(0, short))
-        _log(f"[{sub}] done: {cache.total:,} rows {cache.n}" + (f" ({short:,} short of the target: shards ran out)" if short > 0 else ""))
+        _log(f"[{sub}] done: {cache.total:,} rows {cache.n}" + (f" ({short:,} short of the target: shards ran out)" if short > 0 else "")
+             + f" | people {sel.pa:,}, other {sel.oa:,} | rates {prog['rates']} | " + ", ".join(f"{k} {v:,}" for k, v in sorted(stats.items())))
     finally:
         stop.set()
         signal.signal(signal.SIGTERM, prev)
@@ -1706,7 +1716,7 @@ def check512(cache_root, models="out/models", device="cuda", decode=True, n_shee
             x0, y0 = (n % cols) * cell, (n // cols) * cell
             sheet.paste(th, (x0 + (cell - th.width) // 2, y0 + (cell - th.height) // 2))
             if m is not None:
-                z = torch.from_numpy(np.ascontiguousarray(np.load(os.path.join(d, "lat.npy"), mmap_mode="r")[i:i + 1])).float().to(device)
+                z = torch.from_numpy(np.array(np.load(os.path.join(d, "lat.npy"), mmap_mode="r")[i:i + 1])).float().to(device)
                 y = ((AE.decode(m, z) + 1) * 127.5).clamp(0, 255).round().byte().cpu().numpy()[0].transpose(1, 2, 0)
                 mse = np.mean((y.astype(np.float64) - img.astype(np.float64)) ** 2); psnr.append(10 * np.log10(255 ** 2 / max(mse, 1e-9)))
                 td = Image.fromarray(y); td.thumbnail((cell - 4, cell - 4))
@@ -1744,7 +1754,8 @@ if __name__ == "__main__":
     ap.add_argument("--target", type=int, default=0, help="rows to keep (flux at 256: default 1,200,000; 512: the mix targets)")
     ap.add_argument("--capacity", type=int, default=0, help="memmap capacity per bucket for this source")
     ap.add_argument("--workers", type=int, default=0, help="decode processes (256: threads)")
-    ap.add_argument("--batch", type=int, default=0, help="AE batch (default 64 at 256, 32 at 512)")
+    ap.add_argument("--batch", type=int, default=0, help="AE batch (default 64 at 256, 16 at 512: ~9 GB of VRAM; 32: ~18 GB)")
+    ap.add_argument("--ae-dtype", default="fp32", choices=("fp32", "bf16"), help="fp32 = fp32 weights under bf16 autocast, as at 256")
     ap.add_argument("--remove-src", action="store_true")
     ap.add_argument("--append", default=None, help="merge: append this sub-cache (e.g. src_pexels2) to an already merged cache")
     ap.add_argument("--headroom", type=int, default=0, help="merge --append: extra free rows when a memmap must be grown")
@@ -1770,7 +1781,7 @@ if __name__ == "__main__":
     if a.res != 256 and a.cmd == "pexels2":
         raise SystemExit("at --res 512 `pexels` reads the gated HF tars (what pexels2 read at 256)")
     if v2:
-        a.workers = a.workers or 16; a.batch = a.batch or (32 if a.res >= 512 else 64)
+        a.workers = a.workers or 16; a.batch = a.batch or (16 if a.res >= 512 else 64)
         a.cache = os.path.abspath(a.cache); a.models = os.path.abspath(a.models)
         for k in ("shards_dir", "tmp", "aux"):
             if getattr(a, k): setattr(a, k, os.path.abspath(getattr(a, k)))

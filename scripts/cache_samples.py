@@ -24,7 +24,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--models", default="out/models", help="holds flux2/ (the AE)")
     ap.add_argument("--device", default="cuda")
-    ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--batch", type=int, default=4)
     a = ap.parse_args()
     import torch
     from PIL import Image
@@ -61,7 +61,7 @@ def main():
         lat = np.load(os.path.join(a.cache, b, "lat.npy"), mmap_mode="r")
         for c0 in range(0, len(lst), a.batch):
             part = lst[c0:c0 + a.batch]
-            z = torch.from_numpy(np.ascontiguousarray(lat[[i for _, i in part]])).float().to(a.device)
+            z = torch.from_numpy(np.array(lat[[i for _, i in part]])).float().to(a.device)
             y = ((AE.decode(m, z) + 1) * 127.5).clamp(0, 255).round().byte().cpu().numpy()
             for (n, i), img in zip(part, y):
                 fn = f"{n:03d}.jpg"
