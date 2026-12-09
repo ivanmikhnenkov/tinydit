@@ -1,9 +1,9 @@
 # tinydit
 
-A 210M-parameter text-to-image diffusion transformer trained from scratch on one GPU at 256² and then
-fine-tuned to 512 px on eight, with a frozen FLUX.2 autoencoder and a frozen flan-t5-base text encoder.
+A 210M-parameter text-to-image diffusion transformer trained from scratch: 400k steps at 256 px on one GPU,
+then a fine-tune to 512 px on eight. The autoencoder (FLUX.2) and the text encoder (flan-t5-base) are frozen.
 Built to learn how modern image generation works, and as the base model for RL practice next. Everything
-heavy lives under `out/` and is git-ignored; a clone plus the commands below reproduces the run. Sources
+heavy lives under `out/` and is git-ignored; a clone plus the commands below reproduces the runs. Sources
 for each decision are in `notes/`.
 
 ![samples of the 512 px model](docs/scaling/showcase.jpg)
@@ -11,28 +11,34 @@ for each decision are in `notes/`.
 The 512 px model. These twelve are picked by hand from four seeds of 76 fixed prompts; the comparisons with the
 256 px model under [Results](#results) and in [docs/scaling](docs/scaling/README.md) are not picked.
 
-📝 Write-up: [what actually mattered](https://huggingface.co/blog/ivanmikhnenkov/tinydit-text-to-image-from-scratch-one-gpu) · 🎨 Demo: [huggingface.co/spaces/ivanmikhnenkov/tinydit](https://huggingface.co/spaces/ivanmikhnenkov/tinydit) · 🤗 Weights: [huggingface.co/ivanmikhnenkov/tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com) · 🏷️ Pretraining release: [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v1-pretrain) · 📈 512 px on 8 GPUs: [docs/scaling](docs/scaling/README.md), weights [tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512)
+🤗 Weights: [tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512) (current) and [tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) (the base it was fine-tuned from) · 📈 512 px on 8 GPUs: [docs/scaling](docs/scaling/README.md) · 📝 Write-up of the 256 px run: [what actually mattered](https://huggingface.co/blog/ivanmikhnenkov/tinydit-text-to-image-from-scratch-one-gpu) · 🎨 Demo (256 px model): [huggingface.co/spaces/ivanmikhnenkov/tinydit](https://huggingface.co/spaces/ivanmikhnenkov/tinydit) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com) · 🏷️ Pretraining release: [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v1-pretrain)
 
-🧨 With diffusers: `DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-256", trust_remote_code=True)`, then
-`pipe("a lighthouse on a rocky coast at sunset", width=320, height=208).images[0]`. The transformer and pipeline
-code, the export and a parity check against `tinydit.sample` are in `hub/`. `ivanmikhnenkov/tinydit-512` loads the
-same way and defaults to 512×512.
+🧨 With diffusers: `DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-512", trust_remote_code=True)`, then
+`pipe("a lighthouse on a rocky coast at sunset", width=640, height=416).images[0]`. `ivanmikhnenkov/tinydit-256`
+loads the same way (`width=320, height=208`). The transformer and pipeline code, the export and a parity check
+against `tinydit.sample` are in `hub/`.
 
 ## Results
 
-400k steps, 24 epochs over 4.2M images, 3.5 days on one GPU. Final EMA weights, fixed seeds, no
-cherry-picking within a set. Grids sampled with 50 steps, CFG 4, shift 2.8; metrics measured with the
-20-step training sampler.
-
-**512 px on 8 GPUs.** The same model fine-tuned to 512 px on 8× RTX 5090: 12.5M images in 6.2 hours, 647 img/s on eight cards.
-Against the 256 px model enlarged 2×: FD-DINOv2 −7.3% (people −8.7%), FID −10.1%, and 42 to 4 in a blind vote at
-full size. About 80% of the gain in detail came in the first 3% of the run. Setup, scores, ablations with their
-predictions and what did not improve: [docs/scaling/README.md](docs/scaling/README.md).
+**512 px.** The 256 px weights fine-tuned on 8× RTX 5090: 12.5M images in 6.2 hours at 647 img/s on eight cards, on one
+million images chosen for people. Against the 256 px model enlarged 2×: FD-DINOv2 −7.3% (people −8.7%), FID −10.1%,
+and 42 to 4 in a blind vote at full size. About 80% of the gain in detail came in the first 3% of the run. Setup,
+scores, ablations with their predictions and what did not improve: [docs/scaling/README.md](docs/scaling/README.md).
 
 ![256 px model enlarged 2x next to the 512 px model](docs/scaling/before_after.jpg)
 
-Left of each pair the 256 px model enlarged 2×, right the 512 px model; fixed prompts, first seed. Everything below
-is the 256 px run.
+Left of each pair the 256 px model enlarged 2×, right the 512 px model; fixed prompts, first seed, nothing picked.
+Readable text, clock faces and exact counts still fail, and faces are whole but often wrong in the eyes, teeth and
+hands: four seeds of every hard prompt, for both models, are in [docs/scaling](docs/scaling/README.md#results).
+
+The 512 px weights are for 512 px. Sampled at 256 px they score 23% worse on FD-DINOv2 than the 256 px model at its
+own size and frame the image like a crop of a larger one; for 256 px images use `tinydit-256`.
+
+## 256 px pretraining
+
+Everything from here to [Model](#model) is the 256 px model: 400k steps, 24 epochs over 4.2M images, 3.5 days on one
+GPU. Final EMA weights, fixed seeds, no cherry-picking within a set. Grids sampled with 50 steps, CFG 4, shift 2.8;
+metrics measured with the 20-step training sampler.
 
 **RL post-training (DGPO).** Alignment pass@1 0.81 -> 0.85 under an independent judge, pass@64 unchanged:
 RL concentrates the samples on what the base could already do. Numbers, figures, negative results and
@@ -137,8 +143,8 @@ x = x + gate₂ · SwiGLU(   RMSNorm(x)·(1+scale₂) + shift₂ )
   key/value slots per cross-attention, so global state and "attend to nothing" have a home other than
   a random patch or the T5 EOS state.
 - **No pooled text into adaLN**: with cross-attention present it slightly hurts alignment.
-- Position comes from 2D RoPE, so any latent grid works: the five training buckets, and later other
-  shapes or resolutions, need no architectural change.
+- Position comes from 2D RoPE, so any latent grid works: the five training buckets here, and the 512 px
+  stage's 32×32 grid with the same weights and no architectural change.
 
 ## Objective and recipe
 
@@ -159,6 +165,9 @@ loss = mse(v, z−e) + 1.0·(1 − cos(v, z−e)) + 0.5·dispersive(block-5 feat
 Measured on an RTX PRO 6000 Blackwell (300 W): the real run does 0.76 s/step at batch 256 (338 img/s,
 including live T5 encoding and the extra losses), so 400k steps take ~3.5 days; a concurrent ingest
 sharing the GPU halves that rate (`notes/2026-09-02_benchmarks.md`).
+
+The 512 px stage keeps the objective and changes the batch (24 per GPU × 8, one gradient sync per step), the
+learning rate (1e-4) and the data; the trainer and its measured speed are in [docs/scaling](docs/scaling/README.md).
 
 ## Data
 

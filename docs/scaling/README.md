@@ -10,7 +10,6 @@ photographic look. One run, 20 Nov 2026.
 | hardware | 8× RTX 5090 in one rented server |
 | run | 65,000 steps × 192 images = 12.5M images (12.6 passes over the data), 6.2 hours of training |
 | speed | 647 img/s on eight cards during the run; 662 img/s in the benchmark, 97% of eight times one card |
-| cost | about $2.50 of rental per 1M images |
 | start | the published 256 px weights (EMA, step 400k), fresh optimizer |
 | scores against the 256 px model enlarged 2× | FD-DINOv2 −7.3% (people −8.7%, no people −1.6%), FID −10.1% |
 | the same on 224 px crops at full size | FD-DINOv2 −30.5% (people −29.5%, no people −17.0%), FID −36.7% |
@@ -147,6 +146,11 @@ The same scores on four 224 px crops per image at full size, the same boxes in t
 The last row is what bicubic blur alone costs. Part of the crop gain is sharpness as such; a learned upscaler
 in place of bicubic would narrow it.
 
+**The 512 px weights at 256 px.** The fine-tune moved the model to the new size; it did not add one. Sampled at half
+of each shape and enlarged like the baseline, the 512 px weights score FD-DINOv2 324.1 (people 494.7, no people
+545.6) and FID 38.81, against 262.7 (437.6, 457.5) and 35.64 for the 256 px model: 23% and 9% worse. Their 256 px
+images are framed like a crop of a larger picture. For 256 px images the 256 px weights remain the ones to use.
+
 **A blind vote.** I voted on 128 held-out pairs that no earlier figure had used, drawn with a fixed seed: caption
 shown, sides shuffled, no labels, "tie" allowed, the key kept out of the page until the end
 (`scripts/blind_sets.py`). First on content, with the 512 px image shrunk to the 256 px one's size; then overall
@@ -223,6 +227,8 @@ python scripts/baseline_up.py --ckpt out/models/tinydit256/model.safetensors --r
     --cache out/cache/c512 --out out/runs/s512_base --final out/runs/s512/ema_0065000.safetensors
 python scripts/compare_up.py  --base out/runs/s512_base --run-dir out/runs/s512 --cache out/cache/c512 \
     --final out/runs/s512/ema_0065000.safetensors
+python scripts/baseline_up.py --ckpt out/runs/s512/ema_0065000.safetensors --run-dir out/runs/s512 \
+    --cache out/cache/c512 --out out/runs/s512_at256                                      # the 512 px weights at 256 px
 python scripts/serve_runs.py                                                              # monitor.html?run=s512
 ```
 

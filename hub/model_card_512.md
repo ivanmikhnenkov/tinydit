@@ -54,7 +54,8 @@ image.save("lighthouse.png")
 ```
 
 - **Sizes**: trained on 512×512, 576×448, 448×576, 640×416 and 416×640 (W×H); 512×512 is the default. Any multiple
-  of 16 runs (2D RoPE); quality drops away from that area.
+  of 16 runs (2D RoPE); quality drops away from that area. At 256 px this model is worse than tinydit-256 (FD-DINOv2
+  324 against 263, both enlarged 2×) and frames images like a crop: use tinydit-256 for that size.
 - **Defaults** are the training-time sampler: 20 Euler steps, CFG 4 against the empty prompt, timestep shift 2.8
   (in the scheduler config). 50 steps is slightly better.
 - The pipeline output matches the original sampler (`tinydit.sample`) to within 1e-5 in latents and 1/255 in
