@@ -1,7 +1,7 @@
 """After scripts/baseline_up.py: more pairs to look at, and scores that see full-size detail.
 
     python scripts/compare_up.py --base out/runs/r_base256up --run-dir out/runs/r --final out/runs/r/ema_0065000.safetensors \
-        --cache out/cache/c512 [--n 64]
+        --cache out/cache/c512 [--n 64] [--only step2000]
 
 Reads the enlarged low-resolution images baseline_up.py saved (<base>/images, rows.jsonl), regenerates --final at full
 shape exactly as subset_fd.py does, and writes into <base>:
@@ -10,6 +10,8 @@ shape exactly as subset_fd.py does, and writes into <base>:
   scores_crop.json   FID and FD-DINOv2 on four 224 px crops per image at native pixels (the same boxes in an image and
                      in its reference), so nothing is shrunk before the feature extractor: "ref_updown" (the references
                      shrunk to half and enlarged back: blur alone), "up" (the enlarged samples), "final"
+With --only NAME nothing above is rewritten: the snapshot given as --final is scored on the same crops and the result
+goes to scores_crop_NAME.json (another snapshot of the same run on the same scale).
 """
 import argparse, json, os, random, sys
 import numpy as np, torch
@@ -50,6 +52,7 @@ def main():
     p.add_argument("--base", required=True); p.add_argument("--run-dir", required=True); p.add_argument("--final", required=True)
     p.add_argument("--cache", required=True); p.add_argument("--models", default="out/models")
     p.add_argument("--metric-models", default=metrics.MODELS); p.add_argument("--n", type=int, default=64)
+    p.add_argument("--only", default="")
     a = p.parse_args()
     cfg = json.load(open(os.path.join(a.run_dir, "meta.json")))["config"]
     EP = [tuple(x) for x in json.load(open(os.path.join(a.run_dir, "eval_prompts.json")))["fid"]]
@@ -81,6 +84,11 @@ def main():
         z = generate(model, ctx, msk, null_ctx, null_msk, lat_ch, H // 8, W // 8, cfg["eval_steps"], cfg["cfg"], 777, shift, C.dev)
         fin += list(decode_chunked(aem, z, C.mean, C.std)); print(f"  final {b}: {len(vp)}", flush=True)
     del model; torch.cuda.empty_cache()
+
+    if a.only:
+        S = {"crop": 224, "per_image": 4, "final": {"step": fstep, **three(feats(fin), feats(ref), ppl)}}
+        print("final", json.dumps(S["final"]), flush=True)
+        json.dump(S, open(os.path.join(a.base, f"scores_crop_{a.only}.json"), "w"), indent=1); metrics.unload(); return
 
     os.makedirs(os.path.join(a.base, "cmp"), exist_ok=True); out = []
     for i in pick:

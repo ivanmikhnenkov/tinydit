@@ -1,0 +1,77 @@
+# set	WxH	prompt   (fixed prompts for side-by-side sheets of two models, scripts/prompt_sheets.py)
+objects	512x512	a photo of a golden retriever running on a beach
+objects	512x512	a red double-decker bus on a city street
+objects	512x512	a bowl of fresh strawberries on a wooden table
+objects	512x512	a grey tabby cat sitting on a windowsill
+objects	512x512	a yellow vintage car parked in front of a garage
+objects	512x512	a brown horse standing in a green field
+objects	512x512	a stack of pancakes with blueberries and syrup
+objects	512x512	a wooden sailboat on a calm lake
+scenes	512x512	a mountain lake at sunrise with mist over the water
+scenes	512x512	a narrow cobblestone street in an old European town
+scenes	512x512	a snowy forest path with tall pine trees
+scenes	512x512	a desert road under a clear blue sky
+scenes	512x512	a tropical beach with palm trees and turquoise water
+scenes	512x512	a city skyline at night reflected in a river
+scenes	512x512	a lavender field with a farmhouse in the distance
+scenes	512x512	a waterfall in a lush green canyon
+composition	512x512	two red apples and one green pear on a white plate
+composition	512x512	a blue mug to the left of a yellow book on a desk
+composition	512x512	a black dog and a white dog sitting side by side on grass
+composition	512x512	three candles of different heights on a dark table
+composition	512x512	a small orange kitten inside a large cardboard box
+composition	512x512	a bicycle leaning against a red brick wall under a green awning
+composition	512x512	a wooden chair next to a window with rain outside
+composition	512x512	a stone bridge over a river with a red boat underneath
+style	512x512	a portrait of an old fisherman in dramatic side lighting, black and white photograph
+style	512x512	macro photograph of a dew drop on a green leaf
+style	512x512	a foggy harbor at dawn, soft pastel light
+style	512x512	neon signs reflecting on a wet street at night
+style	512x512	a bowl of ramen shot from above, warm restaurant lighting
+style	512x512	silhouette of a cyclist against an orange sunset
+style	512x512	long exposure of a waterfall, silky smooth water
+style	512x512	golden hour photo of a wheat field
+long	512x512	A weathered wooden fishing boat painted in faded blue and white rests on a pebble beach at low tide. Coils of rope and two orange buoys lie beside it, and a low stone breakwater runs along the right edge of the frame under an overcast sky.
+long	512x512	A cozy reading corner with a deep green velvet armchair, a small round side table holding a steaming cup of tea and an open hardcover book, and a tall brass floor lamp casting warm light over a shelf of well-worn paperbacks.
+long	512x512	An elderly farmer in a straw hat and a checked shirt carries a wicker basket of freshly picked tomatoes through a vegetable garden, with rows of staked plants behind him and a red barn in the distance under bright midday sun.
+long	512x512	A minimalist kitchen counter in pale oak with a matte black kettle, a ceramic bowl of lemons, and a single sprig of rosemary in a glass jar, lit by soft window light from the left.
+hard	512x512	a street sign that says OPEN
+hard	512x512	a close-up portrait of a smiling woman with freckles
+hard	512x512	a crowd of people at a concert
+hard	512x512	a hand holding a coffee cup
+hard	512x512	a red cube on top of a blue cube on top of a green cube
+hard	512x512	a clock showing 3 o'clock
+hard	512x512	seven birds sitting on a wire
+hard	512x512	a cat wearing a hat riding a skateboard
+people: portrait	416x640	A close-up portrait of an elderly fisherman with a weathered face and a grey beard, wearing a yellow raincoat, overcast light
+people: portrait	416x640	A studio portrait of a young woman with freckles and curly red hair, soft window light from the left, plain grey background
+people: portrait	448x576	A smiling man in his thirties with glasses and a navy sweater sitting in a cafe, shallow depth of field
+people: portrait	448x576	A black-and-white portrait of a woman in her sixties with short silver hair, looking directly at the camera
+people: full body	416x640	A full-body photo of a woman in a red summer dress walking along a beach at sunset
+people: full body	416x640	A man in a dark suit standing on a city street at night, neon signs behind him
+people: full body	416x640	A teenage boy on a skateboard in mid-air in a concrete skate park
+people: full body	448x576	A ballet dancer in a white tutu stretching at the barre in a sunlit studio
+people: group	640x416	Four friends laughing around a wooden table in a restaurant, plates of pasta and glasses of wine
+people: group	640x416	A father and his young daughter building a sandcastle on a beach
+people: group	576x448	Two businesswomen shaking hands in a bright modern office
+people: group	640x416	A crowd of runners at the start line of a city marathon
+people: hands and action	512x512	Close-up of two hands kneading bread dough on a floured wooden table
+people: hands and action	512x512	A woman playing an acoustic guitar, close-up on her hands and the strings
+people: hands and action	576x448	A chef slicing vegetables with a large knife in a restaurant kitchen
+people: hands and action	448x576	A child holding a red balloon in a park, looking up at it
+film: objects	512x512	A bowl of ramen with a soft-boiled egg, seen from above on a dark wooden table
+film: objects	512x512	A vintage film camera on a stack of old books next to a cup of coffee
+film: objects	512x512	Three green apples on a white plate beside a black coffee cup
+film: objects	576x448	A red vintage car parked in front of a white house with blue shutters
+film: scenes	640x416	A snowy mountain lake at sunrise with pine trees reflected in still water
+film: scenes	416x640	A narrow cobblestone street in an old European town after rain, warm street lamps
+film: scenes	640x416	A modern living room with a grey sofa, a large window and a wooden floor
+film: scenes	640x416	A field of sunflowers under a dramatic stormy sky
+film: light and composition	448x576	A woman reading a book by a window. She has long dark hair and wears a cream knitted sweater. A cup of tea sits on the windowsill beside a small potted plant. The scene is backlit by low golden evening light that outlines her hair, and the background is softly blurred. The photo is taken from a low angle, slightly to her left.
+film: light and composition	640x416	A street musician playing a saxophone on a bridge. He wears a brown leather jacket and a flat cap. Behind him the city skyline is out of focus. The lighting is cool blue twilight, with warm light from a street lamp on his face. He stands in the right third of the frame, seen from the side.
+film: light and composition	448x576	A portrait of a man lit from one side by hard light, half of his face in deep shadow, black background
+film: light and composition	640x416	A wide-angle photo from a low angle of a cyclist on an empty road, long shadows at sunset
+film: hard cases	512x512	A wooden sign that says OPEN hanging on a glass shop door
+film: hard cases	512x512	A golden retriever wearing sunglasses sitting on a yellow armchair
+film: hard cases	512x512	A blue cube on top of a red sphere on a white table
+film: hard cases	512x512	An astronaut riding a horse on a beach
