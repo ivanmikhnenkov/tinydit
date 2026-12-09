@@ -63,7 +63,7 @@ release [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v
 
 On the 256 px model: alignment pass@1 0.81 → 0.85 under an independent judge, pass@64 unchanged:
 RL concentrates the samples on what the base could already do. Numbers, figures, negative results and
-commands in [docs/rl/README.md](docs/rl/README.md); code in `src/tinydit/rl/`, `scripts/rl/`, exercise in `exercises/dgpo/`.
+commands in [docs/rl/README.md](docs/rl/README.md); code in `src/tinydit/rl/`, `scripts/rl/`.
 
 ## Model
 
@@ -116,8 +116,8 @@ gradient sync per step), the learning-rate schedule (1e-4, warm-up 1k), how long
 ## Data
 
 Real photos with accurate captions, aspect ratios preserved, one synthetic mix-in for prompt adherence.
-Twenty real rows of every candidate were inspected before choosing (`scripts/hfpeek.py`,
-`scripts/preview_gallery.py`; rejected sets and why in `notes/2026-09-02_dataset_research.md`).
+Twenty real rows of every candidate were inspected before choosing (`scripts/hfpeek.py`;
+rejected sets and why in `notes/2026-09-02_dataset_research.md`).
 
 | source | images | share of batches | long / short captions |
 |---|---|---|---|
@@ -214,23 +214,20 @@ autocast, with the same reconstruction PSNR (33.22 dB on 48 test images, latents
 `scripts/launch_run1.sh` waits for the ingests, merges, checks and starts the run; `scripts/append_pexels2.sh`
 adds a source that finished later (`merge --append`, whitening statistics untouched) and resumes from
 `ckpt_last.pt`. Long jobs: `nohup docker/run.sh exec '...' > out/logs/<name>.log &`.
-The HF token is read from `/home/ivan/volume/.tinydit_token` (`HF_TOKEN=...`, mode 0600), outside the repo.
+The HF token is read from a `.tinydit_token` file in the volume (`HF_TOKEN=...`, mode 0600), outside the repo.
 
 ## Layout
 
 ```
 src/tinydit/   ae.py text.py model.py flow.py schedule.py data.py train.py sample.py metrics.py ingest.py rope.py playground.py
-scripts/       hfpeek.py preview_gallery.py tfrecord_peek.py  (dataset survey)   bench_step.py   fetch_metric_models.py
+scripts/       hfpeek.py tfrecord_peek.py  (dataset survey)   bench_step.py   fetch_metric_models.py
                launch_run1.sh append_pexels2.sh
 src/tinydit/rl/ train.py dgpo.py grpo.py rollout.py rewards.py reward_stage2.py judges.py   (RL post-training, see docs/rl/)
 scripts/rl/    launch_stage2.sh passk.py prompt_band.py judge_evals.py sanity_checks.py summarize_run.py make_figures.py diagnostics*.sh
-exercises/dgpo/ toy.py solution.py test_dgpo.py     prompts/rl_stage2/ train.json train_band.json eval.json
+prompts/rl_stage2/ train.json train_band.json eval.json
 hub/           diffusers export of the Hub repos: transformer_tinydit.py pipeline_tinydit.py export.py parity.py model_card.md model_card_512.md
 docker/        Dockerfile run.sh          prompts/novel.txt          dashboard.html          notes/          out/ (ignored)
 512 px stage (docs/scaling/): scripts/ train512.sh ingest512.sh cache_samples.py box_setup.sh gpumon.py ddp_parity.py serve_runs.py   monitor.html
                scripts/ subset_fd.py baseline_up.py compare_up.py blind_sets.py prompt_sheets.py make_scaling_figures.py
                src/tinydit/evalckpt.py   prompts/film512.tsv sheets512.tsv   notes/RUNFILES.md
 ```
-
-Host quirk: IPv6 is configured but unrouted, so Python networking on the host must force IPv4
-(`scripts/hfpeek.py` does); inside the container it is not an issue.

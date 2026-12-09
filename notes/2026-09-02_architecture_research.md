@@ -1,4 +1,4 @@
-# Architecture research report (agent output, 2026-09-02) — key facts with sources
+# Architecture research (2026-09-02): key facts with sources
 
 ## 1 Registers
 - Darcet et al. ViTs Need Registers https://arxiv.org/abs/2309.16588 — 4 learnable tokens; 1 already removes artifacts.
@@ -56,6 +56,6 @@
 - MixGRPO https://arxiv.org/html/2507.21802v3 — SDE only in a 4-step sliding window.
 - Implications: keep plain velocity RF + Euler ODE; non-distilled small base; good 10-step quality; EMA as reference policy; CFG doubles RL cost.
 
-## Top-10 (agent ranking)
+## Top-10
 Adopted for run 1: timestep shift; lr 2e-4 / EMA .9999 / fp32 master weights / bf16 EMA snapshots; cosine velocity loss; 16 registers + null K/V; dispersive loss; adaLN-single with depth 16; FLUX.2 VAE; long+short captions. Deferred: REPA (needs ~150 KB of pixels or features per image on disk), TREAD.
 Not worth: pooled text; MMDiT; Immiscible; JiT; MeanFlow; REPA-E; DC-AE/RAE; Min-SNR; muP; head_dim 128; MicroDiT masking; Gemma-3-270M/ModernBERT/CLIP-only; test-time registers; GFT before pretraining.

@@ -77,7 +77,6 @@ ALIGN="--reward stage2 --alg dgpo --base out/runs/run1/ema_0400000.safetensors -
 .venv/bin/python scripts/rl/sanity_checks.py                                  # six checks on the loss and samplers
 .venv/bin/python scripts/rl/passk_ci.py                                       # the CIs above, CPU only
 .venv/bin/python scripts/rl/make_figures.py                                   # this page's figures, CPU only
-DGPO_IMPL=solution .venv/bin/python -m pytest exercises/dgpo -q               # the DGPO exercise and its reference
 ```
 
 Drivers with every flag: `scripts/rl/launch_stage2.sh`, `scripts/rl/diagnostics.sh` to `diagnostics6.sh`. Prompts: `prompts/rl_stage2/{train,train_band,eval}.json`. Seeds: training 0, pass@k 20000+, band 30000+.

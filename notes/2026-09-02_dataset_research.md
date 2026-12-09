@@ -1,6 +1,6 @@
 # Dataset survey for tinydit (2026-09-02) — verified against HF API / datasets-server
 
-Samples: `scripts/hfpeek.py sample notes/dataset_preview_spec.json out.json` → `scripts/preview_gallery.py` (contact-sheet artifact).
+Samples: `scripts/hfpeek.py sample notes/dataset_preview_spec.json out.json`.
 
 ## Real photos, bytes hosted on HF (no scraping)
 | HF id | images | format / size | res | captions | license | verdict |
