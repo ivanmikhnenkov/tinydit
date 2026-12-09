@@ -21,9 +21,9 @@ datasets:
 # tinydit-512
 
 [tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256), a 209M-parameter text-to-image diffusion
-transformer trained from scratch, fine-tuned to 512 px: 12.5M images on 8× RTX 5090 in 6.2 hours, on one million
-images chosen for people (58% with people, 15% AI-generated, every person a real photograph). Same frozen FLUX.2
-autoencoder and flan-t5-base text encoder.
+transformer trained from scratch, fine-tuned to 512 px on 8× RTX 5090: 65k steps at batch 192, 12.6 epochs over one
+million images chosen for people (58% with people, 15% AI-generated, every person a real photograph), 6.2 hours of
+training. Same frozen FLUX.2 autoencoder and flan-t5-base text encoder.
 
 - 📈 Setup, scores, ablations and what did not improve: https://github.com/ivanmikhnenkov/tinydit/blob/main/docs/scaling/README.md
 - 💻 Code: https://github.com/ivanmikhnenkov/tinydit

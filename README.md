@@ -20,10 +20,11 @@ against `tinydit.sample` are in `hub/`.
 
 ## Results
 
-**512 px.** The 256 px weights fine-tuned on 8× RTX 5090: 12.5M images in 6.2 hours at 647 img/s on eight cards, on one
-million images chosen for people. Against the 256 px model enlarged 2×: FD-DINOv2 −7.3% (people −8.7%), FID −10.1%,
-and 42 to 4 in a blind vote at full size. About 80% of the gain in detail came in the first 3% of the run. Setup,
-scores, ablations with their predictions and what did not improve: [docs/scaling/README.md](docs/scaling/README.md).
+**512 px.** The 256 px weights fine-tuned on 8× RTX 5090: 65k steps at batch 192, 12.6 epochs over one million images
+chosen for people, 6.2 hours of training, 647 img/s on eight cards. Against the 256 px model enlarged 2×: FD-DINOv2
+−7.3% (people −8.7%), FID −10.1%, and 42 to 4 in a blind vote at full size. About 80% of the gain in detail came in
+the first 3% of the run. Setup, scores, ablations with their predictions and what did not improve:
+[docs/scaling/README.md](docs/scaling/README.md).
 
 ![256 px model enlarged 2x next to the 512 px model](docs/scaling/before_after.jpg)
 
