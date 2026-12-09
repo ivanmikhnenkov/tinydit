@@ -1,7 +1,7 @@
 """Serve out/runs/ and monitor.html for watching a run, with HTTP Range so the page fetches only new log bytes.
 
-    python scripts/serve_runs.py                       # http://0.0.0.0:8000/monitor.html?run=NAME
-    python scripts/serve_runs.py --port 8000 --dir out/runs --bind 127.0.0.1
+    python scripts/serve_runs.py                       # http://127.0.0.1:8000/monitor.html?run=NAME
+    python scripts/serve_runs.py --port 8000 --dir out/runs --bind 0.0.0.0     # reachable from other machines
 
 Plain `python -m http.server` also works, but it ignores Range and sends whole files on every poll (gpu.jsonl grows to
 ~100 MB over a long run), so the page then polls big files less often. Standard library only.
@@ -56,7 +56,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dir", default="out/runs"); ap.add_argument("--port", type=int, default=8000); ap.add_argument("--bind", default="0.0.0.0")
+    ap.add_argument("--dir", default="out/runs"); ap.add_argument("--port", type=int, default=8000); ap.add_argument("--bind", default="127.0.0.1")
     a = ap.parse_args()
     srv = ThreadingHTTPServer((a.bind, a.port), functools.partial(Handler, directory=os.path.abspath(a.dir)))
     print(f"serving {os.path.abspath(a.dir)} on http://{a.bind}:{a.port}/monitor.html?run=NAME", flush=True)

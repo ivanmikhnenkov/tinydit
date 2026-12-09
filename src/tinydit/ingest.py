@@ -397,8 +397,8 @@ def _load_i1_pexels(raw, need_ids: set, keep=3):
 
 
 def ingest_pexels(cache_root, limit=0, capacity=600_000, workers=32, batch=64, res=256):
-    """The Pexels CDN source of the 256 px run. Pexels' terms forbid automatic collection from the site for
-    machine learning, so it does not run for anything new: at 512 px `pexels` reads the HF tar copy."""
+    """The Pexels CDN source of the 256 px run, kept to reproduce that run. At 512 px `pexels` reads the copy
+    hosted on Hugging Face instead."""
     if res != 256:
         raise SystemExit("the Pexels CDN source runs only at --res 256; at 512 `pexels` reads the HF tars")
     from PIL import Image

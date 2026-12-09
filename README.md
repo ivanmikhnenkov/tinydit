@@ -163,7 +163,7 @@ Twenty real rows of every candidate were inspected before choosing (`scripts/hfp
 
 ### 512 px stage
 
-One million images, every one with its bytes hosted on Hugging Face; buckets are the 256 ones doubled
+One million images from six public sources, Pexels only from its copy on Hugging Face; buckets are the 256 ones doubled
 (512×512, 576×448, 448×576, 640×416, 416×640), an image is enlarged at most 1.08× to fill its bucket.
 
 | source | images | weight | selection | long / short captions |
@@ -225,8 +225,8 @@ The 512 px cache on one machine with N GPUs (each source split into N parts, dec
 resumable, shards deleted after use); the gated Pexels tars go into `$SHARDS/pexels/` first:
 
 ```bash
-MODELS=out/models SHARDS=out/shards scripts/ingest512.sh out/cache/run512 8      # then merge and check
-python scripts/cache_samples.py --cache out/cache/run512 --n 300 --out out/viewer --models out/models
+MODELS=out/models SHARDS=out/shards scripts/ingest512.sh out/cache/c512 8      # then merge and check
+python scripts/cache_samples.py --cache out/cache/c512 --n 300 --out out/viewer --models out/models
 ```
 
 The launcher encodes with bf16 AE weights (`AE_DTYPE=bf16`): about twice as fast as fp32 weights under
