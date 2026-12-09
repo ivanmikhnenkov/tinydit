@@ -1,10 +1,12 @@
-"""Figures of docs/scaling from the prompt sheets (scripts/prompt_sheets.py): nothing is picked by eye.
+"""Figures of docs/scaling from the prompt sheets (scripts/prompt_sheets.py). The three comparisons follow fixed rules;
+only showcase.jpg is picked by eye, and its list is SHOWCASE below.
 
     python scripts/make_scaling_figures.py out/runs/r_sheets docs/scaling
 
   before_after.jpg  the first prompt of each 512x512 prompt set, first seed: 256 px model enlarged 2x | 512 px model
   people.jpg        the portrait and full-body prompts, first seed, same pairing
   hard.jpg          the eight hard prompts, four seeds each, both models
+  showcase.jpg      twelve samples of the 512 px model picked by eye from the 304 on the sheets
 """
 import json, os, sys, textwrap
 from PIL import Image, ImageDraw, ImageFont
@@ -48,6 +50,30 @@ def seeds(qs, out, cell=256, fs=20):
         y += cell + 10
     im.save(os.path.join(OUT, out), quality=88, optimize=True); print(out, im.size, round(os.path.getsize(os.path.join(OUT, out)) / 1e6, 2), "MB")
 
+# (line of the prompt in prompts/sheets512.tsv counted from 0, seed - 100), one list per row of the figure
+SHOWCASE = [[(32, 2), (18, 2), (12, 2), (44, 0)],
+            [(7, 0), (34, 0), (38, 3), (45, 3)],
+            [(40, 0), (42, 2), (73, 3), (49, 3)]]
+
+def showcase(rows, out, h=512, fs=20, g=8):
+    """full-size model only: every sample at height h (a 416x640 one is shrunk to fit), caption below."""
+    f = ImageFont.truetype(F, fs); lh = fs + 6; pad, cap = 16, 2 * lh + 8; R = []
+    for r in rows:
+        R.append([])
+        for i, k in r:
+            t = hi(P[i], k); R[-1].append((t if t.height == h else t.resize((round(t.width * h / t.height), h), Image.LANCZOS), P[i]["prompt"]))
+    W = max(sum(t.width for t, _ in r) + g * (len(r) - 1) for r in R) + 2 * pad
+    im = Image.new("RGB", (W, pad + len(R) * (h + cap + pad)), BG); d = ImageDraw.Draw(im); y = pad
+    for r in R:
+        x = pad
+        for t, text in r:
+            im.paste(t, (x, y)); lines = textwrap.wrap(text, width=int(t.width / (fs * 0.56)))
+            if len(lines) > 2: lines = lines[:2]; lines[-1] = lines[-1].rstrip(" ,.") + "…"
+            for n, ln in enumerate(lines): d.text((x, y + h + 6 + n * lh), ln, font=f, fill=INK2)
+            x += t.width + g
+        y += h + cap + pad
+    im.save(os.path.join(OUT, out), quality=90, optimize=True); print(out, im.size, round(os.path.getsize(os.path.join(OUT, out)) / 1e6, 2), "MB")
+
 first = {}
 for q in P:
     if (q["w"], q["h"]) == (512, 512): first.setdefault(q["set"], q)
@@ -55,3 +81,4 @@ sq = list(first.values())
 pairs(sq[:8], 2, "before_after.jpg")
 pairs([q for q in P if q["set"] in ("people: portrait", "people: full body")], 2, "people.jpg")
 seeds([q for q in P if q["set"] == "hard"], "hard.jpg")
+showcase(SHOWCASE, "showcase.jpg")

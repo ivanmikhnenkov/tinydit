@@ -1,15 +1,22 @@
 # tinydit
 
-A 210M-parameter text-to-image diffusion transformer trained from scratch on one GPU at 256², with a
-frozen FLUX.2 autoencoder and a frozen flan-t5-base text encoder. Built to learn how modern image
-generation works, and as the base model for RL practice next. Everything heavy lives under `out/` and is
-git-ignored; a clone plus the commands below reproduces the run. Sources for each decision are in `notes/`.
+A 210M-parameter text-to-image diffusion transformer trained from scratch on one GPU at 256² and then
+fine-tuned to 512 px on eight, with a frozen FLUX.2 autoencoder and a frozen flan-t5-base text encoder.
+Built to learn how modern image generation works, and as the base model for RL practice next. Everything
+heavy lives under `out/` and is git-ignored; a clone plus the commands below reproduces the run. Sources
+for each decision are in `notes/`.
+
+![samples of the 512 px model](docs/scaling/showcase.jpg)
+
+The 512 px model. These twelve are picked by hand from four seeds of 76 fixed prompts; the comparisons with the
+256 px model under [Results](#results) and in [docs/scaling](docs/scaling/README.md) are not picked.
 
 📝 Write-up: [what actually mattered](https://huggingface.co/blog/ivanmikhnenkov/tinydit-text-to-image-from-scratch-one-gpu) · 🎨 Demo: [huggingface.co/spaces/ivanmikhnenkov/tinydit](https://huggingface.co/spaces/ivanmikhnenkov/tinydit) · 🤗 Weights: [huggingface.co/ivanmikhnenkov/tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com) · 🏷️ Pretraining release: [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v1-pretrain) · 📈 512 px on 8 GPUs: [docs/scaling](docs/scaling/README.md), weights [tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512)
 
 🧨 With diffusers: `DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-256", trust_remote_code=True)`, then
 `pipe("a lighthouse on a rocky coast at sunset", width=320, height=208).images[0]`. The transformer and pipeline
-code, the export and a parity check against `tinydit.sample` are in `hub/`.
+code, the export and a parity check against `tinydit.sample` are in `hub/`. `ivanmikhnenkov/tinydit-512` loads the
+same way and defaults to 512×512.
 
 ## Results
 

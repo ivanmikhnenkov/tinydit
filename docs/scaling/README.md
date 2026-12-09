@@ -18,10 +18,34 @@ photographic look. One run, 20 Nov 2026.
 
 Weights: [huggingface.co/ivanmikhnenkov/tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512).
 
+![samples of the 512 px model](showcase.jpg)
+
+Twelve samples of the 512 px model, picked by hand from four seeds of 76 fixed prompts (`prompts/sheets512.tsv`).
+The right column is 416×640, shown at 80%. 50 Euler steps, CFG 4, shift 2.8.
+
+<details><summary>Prompts and seeds, left to right and top to bottom</summary>
+
+1. seed 102, 512×512: A weathered wooden fishing boat painted in faded blue and white rests on a pebble beach at low tide. Coils of rope and two orange buoys lie beside it, and a low stone breakwater runs along the right edge of the frame under an overcast sky.
+2. seed 102, 512×512: a black dog and a white dog sitting side by side on grass
+3. seed 102, 512×512: a tropical beach with palm trees and turquoise water
+4. seed 100, 416×640: A close-up portrait of an elderly fisherman with a weathered face and a grey beard, wearing a yellow raincoat, overcast light
+5. seed 100, 512×512: a wooden sailboat on a calm lake
+6. seed 100, 512×512: An elderly farmer in a straw hat and a checked shirt carries a wicker basket of freshly picked tomatoes through a vegetable garden, with rows of staked plants behind him and a red barn in the distance under bright midday sun.
+7. seed 103, 512×512: a crowd of people at a concert
+8. seed 103, 416×640: A studio portrait of a young woman with freckles and curly red hair, soft window light from the left, plain grey background
+9. seed 100, 512×512: a red cube on top of a blue cube on top of a green cube
+10. seed 102, 512×512: seven birds sitting on a wire
+11. seed 103, 512×512: A golden retriever wearing sunglasses sitting on a yellow armchair
+12. seed 103, 416×640: A man in a dark suit standing on a city street at night, neon signs behind him
+
+</details>
+
+Every other figure on this page follows a fixed rule.
+
 ![256 px model enlarged 2x next to the 512 px model](before_after.jpg)
 
 The first prompt of each square prompt set, first seed, nothing picked. Left of each pair the 256 px model enlarged
-2× (bicubic), right the 512 px model. 50 Euler steps, CFG 4, shift 2.8 (`scripts/prompt_sheets.py`).
+2× (bicubic), right the 512 px model. Same sampler settings (`scripts/prompt_sheets.py`).
 
 ## What changed against the 256 px run
 

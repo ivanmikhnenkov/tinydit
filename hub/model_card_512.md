@@ -29,6 +29,10 @@ autoencoder and flan-t5-base text encoder.
 - 💻 Code: https://github.com/ivanmikhnenkov/tinydit
 - 🌐 Author: https://ivanmikhnenkov.com
 
+![samples of this model](showcase.jpg)
+
+Twelve samples picked by hand from four seeds of 76 fixed prompts; the right column is 416×640, shown at 80%.
+
 ![256 px model enlarged 2x next to this model](before_after.jpg)
 
 Fixed prompts, first seed, nothing picked: left of each pair tinydit-256 enlarged 2× (bicubic), right this model.
