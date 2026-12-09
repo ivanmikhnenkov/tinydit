@@ -17,7 +17,7 @@ code, the export and a parity check against `tinydit.sample` are in `hub/`.
 cherry-picking within a set. Grids sampled with 50 steps, CFG 4, shift 2.8; metrics measured with the
 20-step training sampler.
 
-**512 px on 8 GPUs.** The same model fine-tuned to 512 px on 8× RTX 5090: 12.5M images at 647 img/s, 6.2 hours.
+**512 px on 8 GPUs.** The same model fine-tuned to 512 px on 8× RTX 5090: 12.5M images in 6.2 hours, 647 img/s on eight cards.
 Against the 256 px model enlarged 2×: FD-DINOv2 −7.3% (people −8.7%), FID −10.1%, and 42 to 4 in a blind vote at
 full size. About 80% of the gain in detail came in the first 3% of the run. Setup, scores, ablations with their
 predictions and what did not improve: [docs/scaling/README.md](docs/scaling/README.md).

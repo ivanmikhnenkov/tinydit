@@ -9,7 +9,7 @@ photographic look. One run, 20 Nov 2026.
 |---|---|
 | hardware | 8× RTX 5090 in one rented server |
 | run | 65,000 steps × 192 images = 12.5M images (12.6 passes over the data), 6.2 hours of training |
-| speed | 647 img/s over the run; 662 img/s in the benchmark, 97% of eight times one card |
+| speed | 647 img/s on eight cards during the run; 662 img/s in the benchmark, 97% of eight times one card |
 | cost | about $2.50 of rental per 1M images |
 | start | the published 256 px weights (EMA, step 400k), fresh optimizer |
 | scores against the 256 px model enlarged 2× | FD-DINOv2 −7.3% (people −8.7%, no people −1.6%), FID −10.1% |
@@ -53,7 +53,7 @@ across the eight cards during `backward()`, and every process takes the same Ada
 |---|---|---|
 | one RTX 5090, batch 24 | 84.9 | |
 | eight, benchmark on synthetic data | 662 | 97% |
-| eight, median over the run, real data and live T5 | 647 | 95% |
+| eight, median over the 8-GPU part of the run, real data and live T5 | 647 | 95% |
 
 A 5090 at full power runs this model at 61% of its rated bf16 throughput (95 img/s × 1.34 TFLOP per training
 image against 209.5 TFLOPS). The server that ran most of the run caps its cards at 420 W, hence 84.9 img/s.
@@ -62,7 +62,8 @@ image against 209.5 TFLOPS). The server that ran most of the run caps its cards 
 8× 5090 servers before choosing. One card was equally fast on all three (85–91 img/s). Two servers scaled to 97%.
 The third reached 45% (319 img/s): its gradient sync added 330 ms to every step, on PCIe 4 and a 2019 CPU.
 
-**One failure.** The first server lost a GPU at step 8,210 and never came back. The checkpoint had already been
+**One failure.** The first 8,210 steps ran on the first server as that paired test, four cards per arm. When the
+run moved to all eight, the server lost a GPU and never came back. The checkpoint had already been
 copied off the machine, so the run continued on a second server from the same step. The 257 GB latent cache had
 not, and rebuilding it took about 1.5 hours. The other 56,790 steps ran without a stop.
 
@@ -85,7 +86,7 @@ a prediction before each arm. Validation loss is on 1,000 held-out rows with fix
   layout to be the slow thing to learn and halved to end at least 1% lower. Integer was 0.24% lower instead, six
   times the seed spread, and both failures were gone after 125,000 images.
 - **Training shift: mixed.** Shift 5.66 was 0.20% worse on validation loss, in the middle and low-noise bins, and 2%
-  better on FD-DINOv2. A paired test at the start of the run (two 4-GPU arms, 4,000 steps) put 5.66 ahead by 0.3%
+  better on FD-DINOv2. A paired test at the start of the run (two 4-GPU arms, scored at step 4,000) put 5.66 ahead by 0.3%
   on people FD-DINOv2, under the 1% the rule written beforehand asked for, so 2.8 stayed.
 - **Learning rate: predicted 2e-4 faster, it was not.** It led for the first 100 steps and ended 0.12% behind.
   5e-5 started slower and only caught up.
