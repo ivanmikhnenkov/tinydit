@@ -61,6 +61,8 @@ def finetune(a):
     shutil.copyfile(os.path.join(a.base, "model_index.json"), os.path.join(a.out, "model_index.json"))
     shutil.copyfile(os.path.join(HERE, "pipeline_tinydit.py"), os.path.join(a.out, "pipeline_tinydit.py"))
     shutil.copyfile(a.card, os.path.join(a.out, "README.md"))
+    fig = os.path.join(HERE, "..", "docs", "scaling", "before_after.jpg")          # the card's figure
+    if os.path.exists(fig): shutil.copyfile(fig, os.path.join(a.out, "before_after.jpg"))
     # the original layout, for tinydit's own code
     rel = json.load(open(os.path.join(a.release, "config.json"))); k = a.sample_size // 256
     rel.update(training_shapes=[[w * k, h * k] for w, h in rel["training_shapes"]], step=int(md.get("step", 0)),
