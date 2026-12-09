@@ -20,10 +20,10 @@ datasets:
 
 # tinydit-512
 
-[tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256), a 209M-parameter text-to-image diffusion
-transformer trained from scratch, fine-tuned to 512 px on 8× RTX 5090: 65k steps at batch 192, 12.6 epochs over one
-million images chosen for people (58% with people, 15% AI-generated, every person a real photograph), 6.2 hours of
-training. Same frozen FLUX.2 autoencoder and flan-t5-base text encoder.
+tinydit-512 is [tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256), a 210M-parameter text-to-image
+diffusion transformer trained from scratch, fine-tuned to 512 px on 8× RTX 5090: 65k steps at batch 192, 12.6 epochs
+over one million images, 58% of them with people; 6.2 hours of training. 15% of the images are AI-generated, taken
+only where the caption names no person. Same frozen FLUX.2 autoencoder and flan-t5-base text encoder.
 
 - 📈 Setup, scores, ablations and what did not improve: https://github.com/ivanmikhnenkov/tinydit/blob/main/docs/scaling/README.md
 - 💻 Code: https://github.com/ivanmikhnenkov/tinydit
@@ -54,10 +54,10 @@ image.save("lighthouse.png")
 ```
 
 - **Sizes**: trained on 512×512, 576×448, 448×576, 640×416 and 416×640 (W×H); 512×512 is the default. Any multiple
-  of 16 runs (2D RoPE); quality drops away from that area. At 256 px this model is worse than tinydit-256 (FD-DINOv2
+  of 16 runs (2D RoPE); quality drops away from a quarter of a megapixel. At 256 px this model is worse than tinydit-256 (FD-DINOv2
   324 against 263, both enlarged 2×) and frames images like a crop: use tinydit-256 for that size.
 - **Defaults** are the training-time sampler: 20 Euler steps, CFG 4 against the empty prompt, timestep shift 2.8
-  (in the scheduler config). 50 steps is slightly better.
+  (in the scheduler config). The samples above use 50 steps.
 - The pipeline output matches the original sampler (`tinydit.sample`) to within 1e-5 in latents and 1/255 in
   pixels in fp32; `hub/parity.py` in the GitHub repo checks it.
 
@@ -73,9 +73,10 @@ are not comparable with published FID.
 | tinydit-512 | 399.6 | 450.2 | 243.5 | 32.05 |
 | difference | −8.7% | −1.6% | −7.3% | −10.1% |
 
-On 224 px crops at full size the difference is −30.5% on FD-DINOv2 and −36.7% on FID. In a blind vote on 128 pairs
-(one voter) this model won 42 to 4 at full size; with its images shrunk to 256 px it won 17 to 6 on people and tied
-on the rest.
+On 224 px crops at full size the difference is −30.5% on FD-DINOv2 and −36.7% on FID; part of that is the blur of
+the enlargement. In a vote with shuffled sides (one voter, 64 pairs per pass) this model, shrunk to 256 px, won 17 to
+6 on people and tied on the rest (6 to 7); at full size it won 42 to 4, where the blur gives the enlarged image
+away.
 
 Known limits: readable text, clock faces, exact counts and stacked objects; faces are whole but eyes, teeth and
 hands are still often wrong.
@@ -90,7 +91,7 @@ its config holds the per-channel latent mean/std), `text_encoder/` and `tokenize
 Original layout, for the code on GitHub (same weights): `model.safetensors`, `config.json`, `stats.json`.
 
 ```bash
-python -m tinydit.sample --ckpt model.safetensors --config run1 --sets NOVEL=prompts/novel.txt --out out.png --shape 640x416
+python -m tinydit.sample --ckpt model.safetensors --config run1 --cache . --sets NOVEL=prompts/novel.txt --out out.png --shape 640x416   # --cache: where stats.json is
 ```
 
 ## License

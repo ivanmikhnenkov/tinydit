@@ -88,7 +88,7 @@ Original layout, for the code on GitHub (same weights):
 - `stats.json`: per-channel latent mean/std; latents are whitened with these after encoding and un-whitened before decoding
 
 ```bash
-python -m tinydit.sample --ckpt model.safetensors --config run1 --sets NOVEL=prompts/novel.txt --out out.png --shape 320x208
+python -m tinydit.sample --ckpt model.safetensors --config run1 --cache . --sets NOVEL=prompts/novel.txt --out out.png --shape 320x208   # --cache: where stats.json is
 ```
 
 or run the local playground (`python -m tinydit.playground`) for interactive prompts, sampling trajectories and

@@ -2,126 +2,68 @@
 
 A 210M-parameter text-to-image diffusion transformer trained from scratch: 400k steps at 256 px on one GPU,
 then a fine-tune to 512 px on eight. The autoencoder (FLUX.2) and the text encoder (flan-t5-base) are frozen.
-Built to learn how modern image generation works, and as the base model for RL practice next. Everything
-heavy lives under `out/` and is git-ignored; a clone plus the commands below reproduces the runs. Sources
-for each decision are in `notes/`.
 
 ![samples of the 512 px model](docs/scaling/showcase.jpg)
 
 The 512 px model. These twelve are picked by hand from four seeds of 76 fixed prompts; the comparisons with the
 256 px model under [Results](#results) and in [docs/scaling](docs/scaling/README.md) are not picked.
 
-🤗 Weights: [tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512) (current) and [tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) (the base it was fine-tuned from) · 📈 512 px on 8 GPUs: [docs/scaling](docs/scaling/README.md) · 📝 Write-up of the 256 px run: [what actually mattered](https://huggingface.co/blog/ivanmikhnenkov/tinydit-text-to-image-from-scratch-one-gpu) · 🎨 Demo (256 px model): [huggingface.co/spaces/ivanmikhnenkov/tinydit](https://huggingface.co/spaces/ivanmikhnenkov/tinydit) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com) · 🏷️ Pretraining release: [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v1-pretrain)
+Three stages, one page each:
 
-🧨 With diffusers: `DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-512", trust_remote_code=True)`, then
-`pipe("a lighthouse on a rocky coast at sunset", width=640, height=416).images[0]`. `ivanmikhnenkov/tinydit-256`
-loads the same way (`width=320, height=208`). The transformer and pipeline code, the export and a parity check
-against `tinydit.sample` are in `hub/`.
+1. **Pretraining** from scratch at 256 px on one GPU: [docs/pretraining](docs/pretraining/README.md), write-up
+   [what actually mattered](https://huggingface.co/blog/ivanmikhnenkov/tinydit-text-to-image-from-scratch-one-gpu).
+2. **Scaling** to 8 GPUs and 512 px: [docs/scaling](docs/scaling/README.md).
+3. **RL post-training** (DGPO) on the 256 px model: [docs/rl](docs/rl/README.md).
+
+🤗 Weights: [tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512) (current) and [tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) (the base it was fine-tuned from) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com)
+
+```python
+from diffusers import DiffusionPipeline
+
+pipe = DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-512", trust_remote_code=True).to("cuda")
+image = pipe("a lighthouse on a rocky coast at sunset", width=640, height=416).images[0]
+```
+
+`ivanmikhnenkov/tinydit-256` loads the same way for 256 px images (`width=320, height=208`). The transformer and
+pipeline are custom code in `hub/`, hence `trust_remote_code`.
 
 ## Results
 
-**512 px.** The 256 px weights fine-tuned on 8× RTX 5090: 65k steps at batch 192, 12.6 epochs over one million images
-chosen for people, 6.2 hours of training, 647 img/s on eight cards. Against the 256 px model enlarged 2×: FD-DINOv2
-−7.3% (people −8.7%), FID −10.1%, and 42 to 4 in a blind vote at full size. About 80% of the gain in detail came in
-the first 3% of the run. Setup, scores, ablations with their predictions and what did not improve:
-[docs/scaling/README.md](docs/scaling/README.md).
+### Scaling: 512 px on 8 GPUs
+
+The 256 px weights fine-tuned on 8× RTX 5090: 65k steps at batch 192, 12.6 epochs over one million images, 58% of
+them with people; 6.2 hours of training, 647 img/s on eight cards (95% of eight times one card).
+
+- **Scores** on 2,231 held-out photo and caption pairs, against the 256 px model enlarged 2× (lower is better):
+  FD-DINOv2 −7.3% (people −8.7%), FID −10.1%.
+- **Vote** with shuffled sides, one voter (me): shrunk to 256 px, the 512 px model won 17 to 6 on people and tied on
+  the rest (6 to 7); at full size it won 42 to 4.
+- **Where the gain came from:** 80% of the gain on full-size crops came in the first 3% of the run.
+
+The trainer and its measured scaling, the ablations with their predictions, all scores and what did not improve:
+[docs/scaling](docs/scaling/README.md).
 
 ![256 px model enlarged 2x next to the 512 px model](docs/scaling/before_after.jpg)
 
 Left of each pair the 256 px model enlarged 2×, right the 512 px model; fixed prompts, first seed, nothing picked.
-Readable text, clock faces and exact counts still fail, and faces are whole but often wrong in the eyes, teeth and
-hands: four seeds of every hard prompt, for both models, are in [docs/scaling](docs/scaling/README.md#results).
+Readable text, clock faces and exact counts still fail. Faces are whole, but eyes, teeth and hands are often wrong:
+four seeds of every hard prompt, for both models, are in [docs/scaling](docs/scaling/README.md#results).
 
 The 512 px weights are for 512 px. Sampled at 256 px they score 23% worse on FD-DINOv2 than the 256 px model at its
 own size and frame the image like a crop of a larger one; for 256 px images use `tinydit-256`.
 
-## 256 px pretraining
+### Pretraining at 256 px
 
-Everything from here to [Model](#model) is the 256 px model: 400k steps, 24 epochs over 4.2M images, 3.5 days on one
-GPU. Final EMA weights, fixed seeds, no cherry-picking within a set. Grids sampled with 50 steps, CFG 4, shift 2.8;
-metrics measured with the 20-step training sampler.
+400k steps, 24 epochs over 4.2M images, 3.5 days on one GPU. On its own held-out set: FID 27.0, FD-DINOv2 218,
+object accuracy 90%. Sample grids, training dynamics and the sampler comparison:
+[docs/pretraining](docs/pretraining/README.md). 🎨 [Demo of the 256 px model](https://huggingface.co/spaces/ivanmikhnenkov/tinydit),
+release [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v1-pretrain).
 
-**RL post-training (DGPO).** Alignment pass@1 0.81 -> 0.85 under an independent judge, pass@64 unchanged:
+### RL post-training (DGPO)
+
+On the 256 px model: alignment pass@1 0.81 → 0.85 under an independent judge, pass@64 unchanged:
 RL concentrates the samples on what the base could already do. Numbers, figures, negative results and
 commands in [docs/rl/README.md](docs/rl/README.md); code in `src/tinydit/rl/`, `scripts/rl/`, exercise in `exercises/dgpo/`.
-
-**Objects and animals.** Short COCO-style prompts.
-
-![objects](docs/grid_objects.jpg)
-
-**Scenes.**
-
-![scenes](docs/grid_scenes.jpg)
-
-**Composition: colours, counts, relations.** Counting slips: "two apples and one pear" became two and two.
-
-![composition](docs/grid_composition.jpg)
-
-**Lighting and style words.**
-
-![style](docs/grid_style.jpg)
-
-**Long captions** in the style of the training data (60–90 words, up to 128 T5 tokens).
-
-![long captions](docs/grid_long.jpg)
-
-**Aspect ratios.** One prompt and seed in the five training shapes, plus an untrained 448×256 frame.
-
-![aspect ratios](docs/grid_aspect.jpg)
-
-**Hard prompts**, one seed each. The sign's text and the clock's time are wrong and the close face is distorted. The
-crowd, the cup, the cube order, the bird count and the cat on a skateboard come out right here; four seeds of each,
-for this model and the 512 px one, are in [docs/scaling](docs/scaling/README.md#results).
-
-![failure cases](docs/grid_failures.jpg)
-
-### Dynamics
-
-Held-out metrics every 10k steps; the vertical line marks the start of the learning-rate decay at 300k.
-
-![metrics](docs/metrics.png)
-
-| step | FID | FD-DINOv2 | object acc. | CLIP held-out / novel | PickScore held-out / novel | HPSv2.1 held-out / novel |
-|---|---|---|---|---|---|---|
-| 10k | 33.7 | 570 | 65% | 0.300 / 0.333 | 19.5 / 20.2 | 0.199 / 0.213 |
-| 50k | 29.1 | 324 | 83% | 0.322 / 0.349 | 20.3 / 21.6 | 0.231 / 0.251 |
-| 100k | 28.1 | 274 | 88% | 0.323 / 0.359 | 20.6 / 22.0 | 0.238 / 0.264 |
-| 200k | 27.5 | 244 | 90% | 0.319 / 0.359 | 20.8 / 22.3 | 0.248 / 0.272 |
-| 300k | 27.1 | 229 | 92% | 0.322 / 0.361 | 20.8 / 22.5 | 0.251 / 0.276 |
-| 400k | 27.0 | 218 | 90% | 0.322 / 0.361 | 20.9 / 22.6 | 0.254 / 0.277 |
-
-- Layout and objects are learned in the first 10k steps; realism and preference keep improving to the end,
-  FID and object accuracy saturate around 300k. The learning-rate decay over the last 100k steps added 5%
-  on FD-DINOv2 and the run's best preference scores.
-- The flow-matching loss barely moves (0.805 → 0.754) because most of it is irreducible target variance;
-  training and held-out loss stayed equal, so nothing was memorised.
-- Short hand-written prompts score higher than long held-out captions on every preference metric.
-
-**The same prompt over training**, EMA snapshots, same seed:
-
-![progress](docs/progress.jpg)
-
-**How one sample happens.** The shifted schedule spends 15 of 20 steps below t = 0.5; the prediction
-(bottom row) has the layout after 3 steps and only sharpens afterwards.
-
-![trajectory](docs/trajectory.jpg)
-
-**Inference settings**, same prompt and seed; measured on the 2,456 held-out prompts:
-
-| sampler | FID | FD-DINOv2 | PickScore | HPSv2.1 | time per image |
-|---|---|---|---|---|---|
-| 8 steps, shift 2.8 | 28.4 | 234 | 20.81 | 0.243 | 0.4× |
-| 20 steps, shift 2.8 (training setting, used for all metrics) | 27.0 | 218 | 20.84 | 0.247 | 1× |
-| 50 steps, shift 2.8 (used for the figures) | 26.6 | 216 | 20.82 | 0.247 | 2.5× |
-| 20 steps, no shift | 27.3 | 228 | 20.76 | 0.243 | 1× |
-
-The training-time shift is worth more than doubling the step count.
-
-![sampling settings](docs/grid_sampling.jpg)
-
-Final validation loss 0.754 (train/held-out gap zero throughout). Weights: `out/runs/run1/ema_0400000.safetensors`
-(bf16 EMA, 418 MB) plus 39 earlier EMA snapshots every 10k steps and the fp32 resume checkpoint. The
-playground (`tinydit.playground`) serves these weights for interactive prompts, trajectories and attention maps.
 
 ## Model
 
@@ -129,7 +71,7 @@ playground (`tinydit.playground`) serves these weights for interactive prompts, 
 |---|---|---|
 | autoencoder | FLUX.2 AE, RGB ↔ 32-channel latent at ÷8; latents whitened per channel with cache statistics | no |
 | text encoder | flan-t5-base encoder, run live per batch; long captions ≤128 tokens, short ≤48, encoded as separate sub-batches | no |
-| DiT (`run1`) | dim 896, 16 blocks, 14 heads, 209M params | yes |
+| DiT (`run1`) | dim 896, 16 blocks, 14 heads, 208.8M params | yes |
 
 ```
 t ─► sinusoidal ─► MLP ─► shared Linear(dim, 6·dim) + per-block table ─► (shift, scale, gate) × 2      adaLN-single
@@ -158,7 +100,7 @@ loss = mse(v, z−e) + 1.0·(1 − cos(v, z−e)) + 0.5·dispersive(block-5 feat
 |---|---|
 | optimizer | fused AdamW, lr 2e-4, betas (0.9, 0.95), wd 0, warmup 2k, grad clip 1.0; constant, then linear decay to zero over the last 25% of steps (`--decay-start`) |
 | precision | bf16 autocast with fp32 master weights and optimizer state |
-| EMA | 0.9999, warmed up; bf16 snapshots every 10k steps (`ema_<step>.safetensors`, 420 MB) |
+| EMA | 0.9999, warmed up; bf16 snapshots every 10k steps (`ema_<step>.safetensors`, 418 MB) |
 | batch | 256, one aspect bucket per batch |
 | compile | `torch.compile`, one static graph per bucket shape: 2.4× over eager, half the memory |
 | sampling | 20 Euler steps on the same shifted schedule, CFG 4, 10% caption dropout in training |
@@ -167,8 +109,9 @@ Measured on an RTX PRO 6000 Blackwell (300 W): the real run does 0.76 s/step at 
 including live T5 encoding and the extra losses), so 400k steps take ~3.5 days; a concurrent ingest
 sharing the GPU halves that rate (`notes/2026-09-02_benchmarks.md`).
 
-The 512 px stage keeps the objective and changes the batch (24 per GPU × 8, one gradient sync per step), the
-learning rate (1e-4) and the data; the trainer and its measured speed are in [docs/scaling](docs/scaling/README.md).
+The table is the 256 px run. The 512 px stage keeps the objective and changes the batch (24 per GPU × 8, one
+gradient sync per step), the learning-rate schedule (1e-4, warm-up 1k), how long captions are cut and the data:
+[docs/scaling](docs/scaling/README.md#what-changed-against-the-256-px-run).
 
 ## Data
 
@@ -192,20 +135,22 @@ Twenty real rows of every candidate were inspected before choosing (`scripts/hfp
 
 ### 512 px stage
 
-One million images from six public sources, Pexels only from its copy on Hugging Face; buckets are the 256 ones doubled
-(512×512, 576×448, 448×576, 640×416, 416×640), an image is enlarged at most 1.08× to fill its bucket.
+996k images from six public sources, 58% of them with people, Pexels only from its copy on Hugging Face. Buckets
+are the 256 px ones doubled (512×512, 576×448, 448×576, 640×416, 416×640); an image is enlarged at most 1.08× to
+fill its bucket.
 
 | source | images | weight | selection | long / short captions |
 |---|---|---|---|---|
 | Pexels, gated HF copy `animetimm/pexels-tagger-v0-w640-ws-full` | 370k | 37% | people and other photos 70:30 | i1 Qwen3-VL caption1 / CogVLM or its first sentence |
 | Megalith-10M (public domain, CC0): `moondream/megalith-mdqa` | 180k | 18% | random | i1 Qwen3-VL caption1 / Moondream |
-| CommonCatalog CC-BY: `data-archetype/commoncatalog_cc_by_3m_1024` | 180k | 18% | people 70:30 | Gemma caption / its first sentence |
+| CommonCatalog CC-BY: `data-archetype/commoncatalog_cc_by_3m_1024` | 180k | 18% | people 70:30 | the set's caption / its first sentence |
 | Open Images V7: `Fhrozen/openimages-narratives-v2` | 90k | 9% | people 70:30; no engravings, drawings, illustrations, paintings | Qwen3-VL / its first sentence |
-| COCO 2017 train, licence BY, BY-SA or no known restrictions | 30k | 3% | all 30.8k permissive images | GPT-4V / the 5 human captions |
-| FLUX-Reason-6M Aesthetics, clarity and structure ≥ 9 | 150k | 15% | captions that name no person | as above |
+| COCO 2017 train, licence BY, BY-SA or no known restrictions | 26k | 3% | every permissive image large enough (25.7k of 30.8k) | GPT-4V / the 5 human captions |
+| FLUX-Reason-6M Aesthetics, clarity and structure ≥ 9 | 150k | 15% | captions that name no person | caption_detail / caption_entity |
 
-"People" is a person word in the first two sentences of the long caption (stored per row as `ppl`), so
-every person in training is a real photograph. Rows also carry `long_tok`, the T5 token count of every
+"People" is a person word in the first two sentences of the long caption (stored per row as `ppl`). The generated
+images (FLUX-Reason) are taken only where the caption names no person, so the people in training come from real
+photographs. Rows also carry `long_tok`, the T5 token count of every
 sentence of every long caption, so the loader can pick whole sentences up to the token budget. The cache
 keeps the pretrained model's `stats.json`. Layout: `notes/CONTRACTS.md`.
 
@@ -218,10 +163,13 @@ keeps the pretrained model's `stats.json`. Layout: `notes/CONTRACTS.md`.
 | grids of held-out captions in all five shapes + novel prompts; CLIP, PickScore, HPSv2.1 | 5k steps |
 | FID and FD-DINOv2 vs 3,000 held-out images; object accuracy (80 COCO classes × 4 seeds, Faster R-CNN) | 10k steps |
 
-PickScore and HPSv2.1 are the reward-model family the RL stage will use, so their pretraining curves
-are the baselines for it. Every chart has an ⓘ explaining the metric, its direction and range.
+PickScore and HPSv2.1 are the reward-model family of the RL stage, so their pretraining curves
+are its baselines. Every chart has an ⓘ explaining the metric, its direction and range.
 
 ## Run
+
+Everything heavy lives under `out/` and is git-ignored; a clone plus the commands below reproduces the runs. Sources
+for each decision are in `notes/`.
 
 Everything runs in the Docker image (CUDA 12.8 for Blackwell, torch 2.11, a C compiler for compile).
 The volume is mounted at the same path as on the host and commands run as the host user.
@@ -260,7 +208,8 @@ python scripts/cache_samples.py --cache out/cache/c512 --n 300 --out out/viewer 
 
 The launcher encodes with bf16 AE weights (`AE_DTYPE=bf16`): about twice as fast as fp32 weights under
 autocast, with the same reconstruction PSNR (33.22 dB on 48 test images, latents within 0.85% rms). A stop
-(SIGTERM or Ctrl-C) checkpoints every lane; the same command resumes.
+(SIGTERM or Ctrl-C) checkpoints every lane; the same command resumes. Training and scoring the 512 px stage:
+[docs/scaling](docs/scaling/README.md#reproduce).
 
 `scripts/launch_run1.sh` waits for the ingests, merges, checks and starts the run; `scripts/append_pexels2.sh`
 adds a source that finished later (`merge --append`, whitening statistics untouched) and resumes from
@@ -276,9 +225,9 @@ scripts/       hfpeek.py preview_gallery.py tfrecord_peek.py  (dataset survey)  
 src/tinydit/rl/ train.py dgpo.py grpo.py rollout.py rewards.py reward_stage2.py judges.py   (RL post-training, see docs/rl/)
 scripts/rl/    launch_stage2.sh passk.py prompt_band.py judge_evals.py sanity_checks.py summarize_run.py make_figures.py diagnostics*.sh
 exercises/dgpo/ toy.py solution.py test_dgpo.py     prompts/rl_stage2/ train.json train_band.json eval.json
-hub/           diffusers export of the Hub repo: transformer_tinydit.py pipeline_tinydit.py export.py parity.py model_card.md
+hub/           diffusers export of the Hub repos: transformer_tinydit.py pipeline_tinydit.py export.py parity.py model_card.md model_card_512.md
 docker/        Dockerfile run.sh          prompts/novel.txt          dashboard.html          notes/          out/ (ignored)
-512 px stage (docs/scaling/): scripts/ train512.sh ingest512.sh box_setup.sh gpumon.py ddp_parity.py serve_runs.py   monitor.html
+512 px stage (docs/scaling/): scripts/ train512.sh ingest512.sh cache_samples.py box_setup.sh gpumon.py ddp_parity.py serve_runs.py   monitor.html
                scripts/ subset_fd.py baseline_up.py compare_up.py blind_sets.py prompt_sheets.py make_scaling_figures.py
                src/tinydit/evalckpt.py   prompts/film512.tsv sheets512.tsv   notes/RUNFILES.md
 ```

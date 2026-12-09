@@ -27,7 +27,7 @@ quality 95) and **incompressibility** (+kB). They need no reward model and pull 
 
 Hyper-parameters are the papers' own (Flow-GRPO `config/base.py`; DGPO `config/dgpo.py`), except the
 optimiser, which is shared and full-parameter: both papers fine-tune 2B+ models with LoRA, which is a
-memory device, not part of the algorithm, and a 209M model does not need it.
+memory device, not part of the algorithm, and a 210M model does not need it.
 
 ## Where to read the code, in order
 1. `src/tinydit/rl/rewards.py` — JPEG kB, the 45 prompts, the two signs.

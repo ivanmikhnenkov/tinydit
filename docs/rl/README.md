@@ -1,6 +1,6 @@
 # RL post-training of TinyDiT: what it bought
 
-DGPO on a 209M text-to-image DiT with a VLM alignment reward. The gain is at pass@1 only.
+DGPO on a 210M text-to-image DiT with a VLM alignment reward. The gain is at pass@1 only.
 
 ## Findings
 
@@ -57,7 +57,7 @@ The reward hack in v5. The DINOv2 realism term rises from 0.58 to 0.72 over 4 GP
 
 ## Limits
 
-256 px, 209M parameters, one GPU, judge ceilings. Training-time evaluations use 2 seeds per prompt (about +-0.01 on alignment). 2 of the 125 prompts are solved by no checkpoint under either judge. The sharpness mechanism above is a guess.
+256 px, 210M parameters, one GPU, judge ceilings. Training-time evaluations use 2 seeds per prompt (about +-0.01 on alignment). 2 of the 125 prompts are solved by no checkpoint under either judge. The sharpness mechanism above is a guess.
 
 ## Reproduce
 
