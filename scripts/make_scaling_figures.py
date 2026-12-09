@@ -53,7 +53,7 @@ def seeds(qs, out, cell=256, fs=20):
 # (line of the prompt in prompts/sheets512.tsv counted from 0, seed - 100), one list per row of the figure
 SHOWCASE = [[(32, 2), (18, 2), (12, 2), (44, 0)],
             [(7, 0), (34, 0), (38, 3), (45, 3)],
-            [(40, 0), (42, 2), (73, 3), (49, 3)]]
+            [(8, 0), (3, 2), (73, 3), (49, 3)]]
 
 def showcase(rows, out, h=512, fs=20, g=8):
     """full-size model only: every sample at height h (a 416x640 one is shrunk to fit), caption below."""

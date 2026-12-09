@@ -33,8 +33,8 @@ The right column is 416×640, shown at 80%. 50 Euler steps, CFG 4, shift 2.8.
 6. seed 100, 512×512: An elderly farmer in a straw hat and a checked shirt carries a wicker basket of freshly picked tomatoes through a vegetable garden, with rows of staked plants behind him and a red barn in the distance under bright midday sun.
 7. seed 103, 512×512: a crowd of people at a concert
 8. seed 103, 416×640: A studio portrait of a young woman with freckles and curly red hair, soft window light from the left, plain grey background
-9. seed 100, 512×512: a red cube on top of a blue cube on top of a green cube
-10. seed 102, 512×512: seven birds sitting on a wire
+9. seed 100, 512×512: a mountain lake at sunrise with mist over the water
+10. seed 102, 512×512: a grey tabby cat sitting on a windowsill
 11. seed 103, 512×512: A golden retriever wearing sunglasses sitting on a yellow armchair
 12. seed 103, 416×640: A man in a dark suit standing on a city street at night, neon signs behind him
 
