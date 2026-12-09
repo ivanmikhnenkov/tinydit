@@ -4,6 +4,7 @@
      (the original encodes prompts of <=30 words with a 48-token limit; the test prompts are well under it)
 
     PYTHONPATH=src python hub/parity.py --hub out/hub/tinydit-256 --device cpu
+    PYTHONPATH=src python hub/parity.py --hub out/hub/tinydit-512 --release out/runs/r/ema_0065000.safetensors --scale 2 --device cuda
 """
 from __future__ import annotations
 import argparse, json, os, time
@@ -24,6 +25,7 @@ def main():
     p.add_argument("--device", default="cpu")
     p.add_argument("--steps", type=int, default=20)
     p.add_argument("--out", default="out/hub/parity")
+    p.add_argument("--scale", type=int, default=1, help="multiplies the test shapes: 2 for the 512 px weights")
     a = p.parse_args()
     dev = a.device
     torch.manual_seed(0)
@@ -50,6 +52,7 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     report = []
     for i, (prompt, W, H) in enumerate(PROMPTS):
+        W, H = W * a.scale, H * a.scale
         t0 = time.time()
         ctx, msk = T.embed_mixed(tok, enc, [prompt], [len(prompt.split()) > 30], device=dev)
         z0 = S.generate(orig, ctx.float(), msk, nctx.float(), nmsk, cfg.in_channels, H // 8, W // 8,

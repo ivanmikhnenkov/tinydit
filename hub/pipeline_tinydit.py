@@ -1,4 +1,4 @@
-"""Text-to-image pipeline for tinydit-256: frozen flan-t5-base text encoder, the tinydit transformer,
+"""Text-to-image pipeline for tinydit-256 and tinydit-512: frozen flan-t5-base text encoder, the tinydit transformer,
 frozen FLUX.2 autoencoder. Sampling is the training-time sampler: Euler steps on the SD3 timestep shift
 (2.8, in the scheduler config) with classifier-free guidance against the empty prompt.
 
@@ -71,8 +71,8 @@ class TinyDiTPipeline(DiffusionPipeline):
         self,
         prompt: str | list[str],
         negative_prompt: str | list[str] = "",
-        height: int = 256,
-        width: int = 256,
+        height: int | None = None,
+        width: int | None = None,
         num_inference_steps: int = 20,
         guidance_scale: float = 4.0,
         num_images_per_prompt: int = 1,
@@ -84,9 +84,13 @@ class TinyDiTPipeline(DiffusionPipeline):
         callback_on_step_end: Callable | None = None,
         callback_on_step_end_tensor_inputs: list[str] = ["latents"],
     ):
-        """Trained at ~256x256 pixels in five shapes: 256x256, 288x224, 224x288, 320x208, 208x320 (W x H).
-        Any multiple of 16 works (2D RoPE), quality drops away from that area. 20 steps is the training-time
-        sampler, 50 is a little better; the timestep shift matters more than the step count."""
+        """tinydit-256 was trained in five shapes around 256x256: 256x256, 288x224, 224x288, 320x208, 208x320
+        (W x H); tinydit-512 in the same shapes doubled. height and width default to the square of the model's size
+        (transformer.config.sample_size). Any multiple of 16 works (2D RoPE), quality drops away from the trained
+        area. 20 steps is the training-time sampler, 50 is a little better; the timestep shift matters more than
+        the step count."""
+        size = getattr(self.transformer.config, "sample_size", 256)
+        height, width = height or size, width or size
         div = self.vae_scale_factor * self.transformer.config.patch_size
         if height % div or width % div:
             raise ValueError(f"height and width must be multiples of {div}, got {height}x{width}")

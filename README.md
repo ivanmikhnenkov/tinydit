@@ -5,7 +5,7 @@ frozen FLUX.2 autoencoder and a frozen flan-t5-base text encoder. Built to learn
 generation works, and as the base model for RL practice next. Everything heavy lives under `out/` and is
 git-ignored; a clone plus the commands below reproduces the run. Sources for each decision are in `notes/`.
 
-📝 Write-up: [what actually mattered](https://huggingface.co/blog/ivanmikhnenkov/tinydit-text-to-image-from-scratch-one-gpu) · 🎨 Demo: [huggingface.co/spaces/ivanmikhnenkov/tinydit](https://huggingface.co/spaces/ivanmikhnenkov/tinydit) · 🤗 Weights: [huggingface.co/ivanmikhnenkov/tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com) · 🏷️ Pretraining release: [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v1-pretrain)
+📝 Write-up: [what actually mattered](https://huggingface.co/blog/ivanmikhnenkov/tinydit-text-to-image-from-scratch-one-gpu) · 🎨 Demo: [huggingface.co/spaces/ivanmikhnenkov/tinydit](https://huggingface.co/spaces/ivanmikhnenkov/tinydit) · 🤗 Weights: [huggingface.co/ivanmikhnenkov/tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com) · 🏷️ Pretraining release: [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v1-pretrain) · 📈 512 px on 8 GPUs: [docs/scaling](docs/scaling/README.md), weights [tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512)
 
 🧨 With diffusers: `DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-256", trust_remote_code=True)`, then
 `pipe("a lighthouse on a rocky coast at sunset", width=320, height=208).images[0]`. The transformer and pipeline
@@ -16,6 +16,16 @@ code, the export and a parity check against `tinydit.sample` are in `hub/`.
 400k steps, 24 epochs over 4.2M images, 3.5 days on one GPU. Final EMA weights, fixed seeds, no
 cherry-picking within a set. Grids sampled with 50 steps, CFG 4, shift 2.8; metrics measured with the
 20-step training sampler.
+
+**512 px on 8 GPUs.** The same model fine-tuned to 512 px on 8× RTX 5090: 12.5M images at 647 img/s, 6.2 hours.
+Against the 256 px model enlarged 2×: FD-DINOv2 −7.3% (people −8.7%), FID −10.1%, and 42 to 4 in a blind vote at
+full size. About 80% of the gain in detail came in the first 3% of the run. Setup, scores, ablations with their
+predictions and what did not improve: [docs/scaling/README.md](docs/scaling/README.md).
+
+![256 px model enlarged 2x next to the 512 px model](docs/scaling/before_after.jpg)
+
+Left of each pair the 256 px model enlarged 2×, right the 512 px model; fixed prompts, first seed. Everything below
+is the 256 px run.
 
 **RL post-training (DGPO).** Alignment pass@1 0.81 -> 0.85 under an independent judge, pass@64 unchanged:
 RL concentrates the samples on what the base could already do. Numbers, figures, negative results and
@@ -45,7 +55,9 @@ commands in [docs/rl/README.md](docs/rl/README.md); code in `src/tinydit/rl/`, `
 
 ![aspect ratios](docs/grid_aspect.jpg)
 
-**Where it fails:** readable text, close faces, crowds, counts above three, clock hands, stacked geometry.
+**Hard prompts**, one seed each. The sign's text and the clock's time are wrong and the close face is distorted. The
+crowd, the cup, the cube order, the bird count and the cat on a skateboard come out right here; four seeds of each,
+for this model and the 512 px one, are in [docs/scaling](docs/scaling/README.md#results).
 
 ![failure cases](docs/grid_failures.jpg)
 
@@ -249,6 +261,9 @@ scripts/rl/    launch_stage2.sh passk.py prompt_band.py judge_evals.py sanity_ch
 exercises/dgpo/ toy.py solution.py test_dgpo.py     prompts/rl_stage2/ train.json train_band.json eval.json
 hub/           diffusers export of the Hub repo: transformer_tinydit.py pipeline_tinydit.py export.py parity.py model_card.md
 docker/        Dockerfile run.sh          prompts/novel.txt          dashboard.html          notes/          out/ (ignored)
+512 px stage (docs/scaling/): scripts/ train512.sh ingest512.sh box_setup.sh gpumon.py ddp_parity.py serve_runs.py   monitor.html
+               scripts/ subset_fd.py baseline_up.py compare_up.py blind_sets.py prompt_sheets.py make_scaling_figures.py
+               src/tinydit/evalckpt.py   prompts/film512.tsv sheets512.tsv   notes/RUNFILES.md
 ```
 
 Host quirk: IPv6 is configured but unrouted, so Python networking on the host must force IPv4

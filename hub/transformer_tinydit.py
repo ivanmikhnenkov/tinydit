@@ -144,7 +144,8 @@ class TinyDiTTransformer2DModel(ModelMixin, ConfigMixin):
     """adaLN-single DiT with 2D RoPE, QK-norm, SwiGLU, register tokens and null cross-attention slots.
 
     latents_mean / latents_std are the per-channel statistics the model's latent space was whitened with:
-    the pipeline multiplies by std and adds mean before handing latents to the FLUX.2 VAE decoder."""
+    the pipeline multiplies by std and adds mean before handing latents to the FLUX.2 VAE decoder.
+    sample_size is the pixel side the weights were trained around (256 or 512), the pipeline's default size."""
 
     _supports_gradient_checkpointing = True
     _no_split_modules = ["TinyDiTBlock"]
@@ -165,6 +166,7 @@ class TinyDiTTransformer2DModel(ModelMixin, ConfigMixin):
         num_null_tokens: int = 2,
         latents_mean: list[float] | None = None,
         latents_std: list[float] | None = None,
+        sample_size: int = 256,
     ):
         super().__init__()
         dim = hidden_size
