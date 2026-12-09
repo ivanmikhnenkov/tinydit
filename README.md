@@ -15,17 +15,18 @@ Three stages, one page each:
 2. **Scaling** to 8 GPUs and 512 px: [docs/scaling](docs/scaling/README.md).
 3. **RL post-training** (DGPO) on the 256 px model: [docs/rl](docs/rl/README.md).
 
-🤗 Weights: [tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512) (current) and [tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) (the base it was fine-tuned from) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com)
+🤗 Weights: [tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512) (current) and [tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) (the base it was fine-tuned from) · 🎨 Demo: [huggingface.co/spaces/ivanmikhnenkov/tinydit](https://huggingface.co/spaces/ivanmikhnenkov/tinydit) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com)
 
 ```python
 from diffusers import DiffusionPipeline
 
-pipe = DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-512", trust_remote_code=True).to("cuda")
+pipe = DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-512", custom_pipeline="pipeline_tinydit",
+                                         trust_remote_code=True).to("cuda")
 image = pipe("a lighthouse on a rocky coast at sunset", width=640, height=416).images[0]
 ```
 
 `ivanmikhnenkov/tinydit-256` loads the same way for 256 px images (`width=320, height=208`). The transformer and
-pipeline are custom code in `hub/`, hence `trust_remote_code`.
+pipeline are custom code in `hub/`, hence `custom_pipeline` and `trust_remote_code`.
 
 ## Results
 
@@ -56,8 +57,7 @@ own size and frame the image like a crop of a larger one; for 256 px images use 
 
 400k steps, 24 epochs over 4.2M images, 3.5 days on one GPU. On its own held-out set: FID 27.0, FD-DINOv2 218,
 object accuracy 90%. Sample grids, training dynamics and the sampler comparison:
-[docs/pretraining](docs/pretraining/README.md). 🎨 [Demo of the 256 px model](https://huggingface.co/spaces/ivanmikhnenkov/tinydit),
-release [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v1-pretrain).
+[docs/pretraining](docs/pretraining/README.md). Release [`v1-pretrain`](https://github.com/ivanmikhnenkov/tinydit/releases/tag/v1-pretrain).
 
 ### RL post-training (DGPO)
 

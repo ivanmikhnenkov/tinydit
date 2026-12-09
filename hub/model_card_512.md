@@ -26,6 +26,7 @@ over one million images, 58% of them with people; 6.2 hours of training. 15% of 
 only where the caption names no person. Same frozen FLUX.2 autoencoder and flan-t5-base text encoder.
 
 - 📈 Setup, scores, ablations and what did not improve: https://github.com/ivanmikhnenkov/tinydit/blob/main/docs/scaling/README.md
+- 🎨 Try it in the browser: https://huggingface.co/spaces/ivanmikhnenkov/tinydit
 - 💻 Code: https://github.com/ivanmikhnenkov/tinydit
 - 🌐 Author: https://ivanmikhnenkov.com
 
@@ -40,14 +41,14 @@ Fixed prompts, first seed, nothing picked: left of each pair tinydit-256 enlarge
 ## Usage
 
 With 🧨 diffusers (0.36 or newer); the transformer and pipeline are custom code in this repo, hence
-`trust_remote_code`:
+`custom_pipeline` and `trust_remote_code`:
 
 ```python
 import torch
 from diffusers import DiffusionPipeline
 
-pipe = DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-512", trust_remote_code=True,
-                                         dtype=torch.bfloat16).to("cuda")
+pipe = DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-512", custom_pipeline="pipeline_tinydit",
+                                         trust_remote_code=True, dtype=torch.bfloat16).to("cuda")
 image = pipe("a lighthouse on a rocky coast at sunset", width=640, height=416,
              generator=torch.Generator("cuda").manual_seed(1)).images[0]
 image.save("lighthouse.png")

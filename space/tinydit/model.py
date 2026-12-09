@@ -138,11 +138,12 @@ class Block(nn.Module):
 class TinyDiT(nn.Module):
     def __init__(self, latent_ch=32, dim=768, depth=12, heads=12, ctx_dim=768,
                  patch=2, mlp_mult=4.0, rope_theta=10000.0,
-                 n_registers=16, register_block=3, n_null=2, feat_block=5):
+                 n_registers=16, register_block=3, n_null=2, feat_block=5, pos_scale=1.0):
         super().__init__()
         self.latent_ch, self.patch, self.dim, self.heads = latent_ch, patch, dim, heads
         self.head_dim = dim // heads
         self.rope_theta = rope_theta
+        self.pos_scale = pos_scale          # multiplies RoPE positions (rope.freqs_2d)
         self.n_registers, self.register_block, self.feat_block = n_registers, register_block, feat_block
         self.t_embed = TimestepEmbed(dim)
         self.ada_shared = nn.Sequential(nn.SiLU(), nn.Linear(dim, 6 * dim))
@@ -160,7 +161,7 @@ class TinyDiT(nn.Module):
         """cos/sin for the h*w image grid, plus identity rows (cos=1, sin=0) for registers.
         Computed functionally every call (a handful of tiny ops): a Python dict cache here made
         torch.compile re-guard on the dict and recompile every shape again and again."""
-        cos, sin = rope.freqs_2d(h, w, self.head_dim, self.rope_theta, device, torch.float32)
+        cos, sin = rope.freqs_2d(h, w, self.head_dim, self.rope_theta, device, torch.float32, self.pos_scale)
         if self.n_registers:
             cos_r = torch.cat([cos, torch.ones(self.n_registers, cos.shape[1], device=device)])
             sin_r = torch.cat([sin, torch.zeros(self.n_registers, sin.shape[1], device=device)])
@@ -198,6 +199,7 @@ class TinyDiT(nn.Module):
 
 
 CONFIGS = {
+    "micro":  dict(dim=64,   depth=6,  heads=2),      # CPU tests of the training code, not a model
     "tiny":   dict(dim=384,  depth=8,  heads=6),
     "small":  dict(dim=640,  depth=12, heads=10),
     "base":   dict(dim=768,  depth=12, heads=12),

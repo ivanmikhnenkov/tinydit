@@ -24,6 +24,7 @@ flan-t5-base text encoder; the transformer, recipe, data pipeline and evaluation
 
 - 📝 Write-up: https://huggingface.co/blog/ivanmikhnenkov/tinydit-text-to-image-from-scratch-one-gpu
 - 🎨 Try it in the browser: https://huggingface.co/spaces/ivanmikhnenkov/tinydit
+- ⬆️ Fine-tuned to 512 px: https://huggingface.co/ivanmikhnenkov/tinydit-512
 - 💻 Code, figures and every design decision with sources: https://github.com/ivanmikhnenkov/tinydit (tag `v1-pretrain`)
 - 🌐 Author: https://ivanmikhnenkov.com
 
@@ -34,14 +35,14 @@ flan-t5-base text encoder; the transformer, recipe, data pipeline and evaluation
 ## Usage
 
 With 🧨 diffusers (0.36 or newer); the transformer and pipeline are custom code in this repo, hence
-`trust_remote_code`:
+`custom_pipeline` and `trust_remote_code`:
 
 ```python
 import torch
 from diffusers import DiffusionPipeline
 
-pipe = DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-256", trust_remote_code=True,
-                                         dtype=torch.bfloat16).to("cuda")
+pipe = DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-256", custom_pipeline="pipeline_tinydit",
+                                         trust_remote_code=True, dtype=torch.bfloat16).to("cuda")
 image = pipe("a lighthouse on a rocky coast at sunset", width=320, height=208,
              generator=torch.Generator("cuda").manual_seed(1)).images[0]
 image.save("lighthouse.png")

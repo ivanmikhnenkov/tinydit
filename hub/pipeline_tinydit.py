@@ -2,8 +2,9 @@
 frozen FLUX.2 autoencoder. Sampling is the training-time sampler: Euler steps on the SD3 timestep shift
 (2.8, in the scheduler config) with classifier-free guidance against the empty prompt.
 
-    pipe = DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-256", trust_remote_code=True)
-    image = pipe("a lighthouse on a rocky coast at sunset", width=320, height=208).images[0]
+    pipe = DiffusionPipeline.from_pretrained("ivanmikhnenkov/tinydit-512", custom_pipeline="pipeline_tinydit",
+                                             trust_remote_code=True)
+    image = pipe("a lighthouse on a rocky coast at sunset", width=640, height=416).images[0]
 """
 from __future__ import annotations
 from typing import Callable

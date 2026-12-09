@@ -31,7 +31,7 @@ def main():
     a = p.parse_args()
     dev = a.device
     torch.manual_seed(0)
-    pipe = DiffusionPipeline.from_pretrained(a.hub, trust_remote_code=True, torch_dtype=torch.float32).to(dev)
+    pipe = DiffusionPipeline.from_pretrained(a.hub, custom_pipeline="pipeline_tinydit", trust_remote_code=True, torch_dtype=torch.float32).to(dev)
     pipe.set_progress_bar_config(disable=True)
     cfg = pipe.transformer.config
     orig, _ = S.load_model(a.release, cfg.in_channels, "run1", device=dev)

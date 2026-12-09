@@ -113,7 +113,8 @@ with fixed noise and timesteps.
   training the two fail in opposite ways: integer keeps the texture and draws the subject twice, halved keeps the
   layout and smears the texture. I expected layout to be the slow thing to learn and halved to end at least 1%
   lower. Integer was 0.24% lower instead, six times the difference between two seeds, and both failures were gone
-  after 125,000 images.
+  after 125,000 images. The image scores do not settle it (halved is 1.5% better on FD-DINOv2 and 0.8% worse on
+  FID), so the choice rests on the validation loss.
 - **Training shift: mixed.** Shift 5.66 was 0.20% worse on validation loss, in the middle and low-noise bins, and 2%
   better on FD-DINOv2. A paired test at the start of the run (two 4-GPU arms, scored at step 4,000) put 5.66 ahead by 0.3%
   on people FD-DINOv2, under the 1% the rule written beforehand asked for, so 2.8 stayed.

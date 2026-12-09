@@ -7,7 +7,7 @@ every batch (no embedding cache on disk), which is what makes long captions affo
 captions are encoded as two sub-batches (long ones up to 128 tokens, short ones up to 48),
 each padded only to its own longest member, so short prompts never pay for 128 slots."""
 from __future__ import annotations
-import os, subprocess
+import os, re, subprocess
 
 REPO = "google/flan-t5-base"
 FILES = ("config.json", "spiece.model", "tokenizer.json",
@@ -52,6 +52,62 @@ def embed(tok, enc, captions: list[str], max_len: int, device="cuda", pad_to_max
     with torch.no_grad():
         out = enc(input_ids=b.input_ids, attention_mask=b.attention_mask).last_hidden_state
     return out, b.attention_mask.bool()
+
+
+_SENT = re.compile(r"(?<=[.!?])\s+")
+
+
+def split_sentences(s: str) -> list[str]:
+    """Sentence split used by both the ingest (to count tokens per sentence) and the data loader."""
+    return [p for p in _SENT.split(s.strip()) if p]
+
+
+def sentence_tokens(tok, sents: list[str]) -> list[int]:
+    """T5 tokens of each sentence on its own, without the EOS token."""
+    if not sents: return []
+    return [len(ids) for ids in tok(sents, add_special_tokens=False).input_ids]
+
+
+def pick_sentences(sents: list[str], ntok: list[int], rng, budget: int = MAX_LONG - 1) -> str:
+    """A long caption that fits `budget` tokens without cutting a sentence.
+
+    A hard cut at MAX_LONG always drops the end of the caption, which is where the captioners put lighting,
+    background and composition. Instead: keep the first sentence (the subject), then add the others in a random
+    order while they fit, and return the kept ones in their original order. A caption that fits is returned whole.
+    rng: numpy Generator. The tokenizer's own truncation stays on as the guard for an over-long first sentence."""
+    if sum(ntok) <= budget or len(sents) <= 1:
+        return " ".join(sents)
+    keep, used = [0], ntok[0]
+    for i in rng.permutation(len(sents) - 1) + 1:
+        if used + ntok[i] <= budget:
+            keep.append(int(i)); used += ntok[i]
+    return " ".join(sents[i] for i in sorted(keep))
+
+
+def tokenize_mixed(tok, captions: list[str], is_long, max_long=MAX_LONG, max_short=MAX_SHORT):
+    """The CPU half of embed_mixed, for the data loader's thread: -> [(row indices, input_ids, attention_mask)],
+    long sub-batch first, each padded to its own longest member."""
+    import torch
+    parts = []
+    for flag, max_len in ((True, max_long), (False, max_short)):
+        idx = [i for i, f in enumerate(is_long) if f == flag]
+        if idx:
+            b = tok([captions[i] for i in idx], padding="longest", truncation=True, max_length=max_len, return_tensors="pt")
+            parts.append((torch.tensor(idx), b.input_ids, b.attention_mask))
+    return parts
+
+
+def encode_parts(enc, parts, n: int, width: int, device="cuda"):
+    """The GPU half: T5 on each sub-batch, scattered into a fixed (n, width, 768) fp32 context and (n, width) mask."""
+    import torch
+    emb = torch.zeros(n, width, D_MODEL, device=device)
+    msk = torch.zeros(n, width, device=device, dtype=torch.bool)
+    with torch.no_grad():
+        for idx, ids, am in parts:
+            idx, ids, am = (x.to(device, non_blocking=True) for x in (idx, ids, am))
+            e = enc(input_ids=ids, attention_mask=am).last_hidden_state
+            emb[idx, :e.shape[1]] = e.float(); msk[idx, :e.shape[1]] = am.bool()
+    return emb, msk
 
 
 def embed_mixed(tok, enc, captions: list[str], is_long, device="cuda",

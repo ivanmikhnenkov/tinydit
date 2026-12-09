@@ -117,7 +117,8 @@ def main():
     import diffusers
     FlowMatchEulerDiscreteScheduler(shift=rel["sampler"]["shift"]).save_pretrained(os.path.join(a.out, "scheduler"))
     index = {
-        "_class_name": ["pipeline_tinydit", "TinyDiTPipeline"],
+        "_class_name": "TinyDiTPipeline",         # a string, as the Hub's parser expects; diffusers finds the class
+                                                  # through custom_pipeline="pipeline_tinydit" (the file below)
         "_diffusers_version": diffusers.__version__,
         "_ignore_files": ["model.safetensors"],   # the original-layout copy at the repo root, for tinydit's own code
         "scheduler": ["diffusers", "FlowMatchEulerDiscreteScheduler"],
