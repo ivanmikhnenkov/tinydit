@@ -53,7 +53,8 @@ image.save("lighthouse.png")
   of 16 runs (2D RoPE); quality drops away from that area.
 - **Defaults** are the training-time sampler: 20 Euler steps, CFG 4 against the empty prompt, timestep shift 2.8
   (in the scheduler config). 50 steps is slightly better.
-- The pipeline output matches the original sampler (`tinydit.sample`); `hub/parity.py` in the GitHub repo checks it.
+- The pipeline output matches the original sampler (`tinydit.sample`) to within 1e-5 in latents and 1/255 in
+  pixels in fp32; `hub/parity.py` in the GitHub repo checks it.
 
 ## Results
 

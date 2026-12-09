@@ -4,7 +4,9 @@
      (the original encodes prompts of <=30 words with a 48-token limit; the test prompts are well under it)
 
     PYTHONPATH=src python hub/parity.py --hub out/hub/tinydit-256 --device cpu
-    PYTHONPATH=src python hub/parity.py --hub out/hub/tinydit-512 --release out/runs/r/ema_0065000.safetensors --scale 2 --device cuda
+    PYTHONPATH=src python hub/parity.py --hub out/hub/tinydit-512 --release out/runs/r/ema_0065000.safetensors --scale 2
+
+Run it on the CPU: on CUDA tinydit.sample runs under bf16 autocast, and the two then differ by the precision.
 """
 from __future__ import annotations
 import argparse, json, os, time
