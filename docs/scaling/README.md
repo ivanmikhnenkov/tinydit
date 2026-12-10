@@ -39,7 +39,8 @@ The right column is 416×640, shown at 80%. 50 Euler steps, CFG 4, shift 2.8.
 
 </details>
 
-Every other figure on this page follows a fixed rule.
+Every other figure on this page follows a fixed rule, except the strip of checkpoints under
+[What the long run bought](#what-the-long-run-bought), whose five prompts are picked as well.
 
 ![256 px model enlarged 2x next to the 512 px model](before_after.jpg)
 
@@ -207,6 +208,13 @@ FD-DINOv2, and it had 80% of its final gain on crop FD-DINOv2. FID never moved a
 The other 97% of the run lowered crop FD-DINOv2 by a further 8% and whole-image FD-DINOv2 by 5%. People went from
 4% to 9% ahead of the baseline, and the last 2.5M images moved that score by 0.5%.
 
+![the same prompts and seeds at five checkpoints of the run](evolution.jpg)
+
+Five of the 32 prompts the trainer samples during the run (`prompts/film512.tsv`), picked by eye, with the same seeds
+at every checkpoint (EMA weights, 20 steps). Step 0 is the 256 px weights sampled at 512 px, which draw the subject
+twice. That is gone within the first 1,000 steps. One sample still changes late: the retriever loses its sunglasses
+in the first steps and has them back for good only from step 7,000.
+
 The stop rule was written before the run: 12.5M images at a constant learning rate, then continue only while people
 FD-DINOv2 improves 3% per 2.5M images, up to 30M in all, then the decay. I predicted 3–6% per 2.5M images. It was
 0.7% at 5M and again at 7.5M, so the decay started one check early, at 10M, and the run ended at 12.5M.
@@ -240,6 +248,7 @@ python scripts/compare_up.py  --base out/runs/s512_base --run-dir out/runs/s512 
     --final out/runs/s512/ema_0065000.safetensors
 python scripts/baseline_up.py --ckpt out/runs/s512/ema_0065000.safetensors --run-dir out/runs/s512 \
     --cache out/cache/c512 --out out/runs/s512_at256                                      # the 512 px weights at 256 px
+python scripts/make_evolution.py out/runs/s512 docs/scaling                               # the strip of checkpoints
 python scripts/serve_runs.py                                                              # monitor.html?run=s512
 ```
 

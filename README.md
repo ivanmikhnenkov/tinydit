@@ -228,6 +228,6 @@ prompts/rl_stage2/ train.json train_band.json eval.json
 hub/           diffusers export of the Hub repos: transformer_tinydit.py pipeline_tinydit.py export.py parity.py model_card.md model_card_512.md
 docker/        Dockerfile run.sh          prompts/novel.txt          dashboard.html          notes/          out/ (ignored)
 512 px stage (docs/scaling/): scripts/ train512.sh ingest512.sh cache_samples.py box_setup.sh gpumon.py ddp_parity.py serve_runs.py   monitor.html
-               scripts/ subset_fd.py baseline_up.py compare_up.py blind_sets.py prompt_sheets.py make_scaling_figures.py
+               scripts/ subset_fd.py baseline_up.py compare_up.py blind_sets.py prompt_sheets.py make_scaling_figures.py make_evolution.py
                src/tinydit/evalckpt.py   prompts/film512.tsv sheets512.tsv   notes/RUNFILES.md
 ```
