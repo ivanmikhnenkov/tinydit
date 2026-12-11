@@ -83,7 +83,7 @@ across the eight cards during `backward()`, and every process takes the same Ada
 
 One card drawing 512 W runs 90.7 img/s; the server that ran most of the run caps its cards at 420 W, hence 84.9.
 
-**The machine matters more than the cards.** I ran the same trainer on one and on eight GPUs of three rented
+**Same cards, three machines: 97%, 97% and 45%.** I ran the same trainer on one and on eight GPUs of three rented
 8× 5090 servers before choosing. One card was equally fast on all three (85–91 img/s). Two servers scaled to 97%.
 The third reached 45% (319 img/s): its gradient sync added 330 ms to every step, on PCIe 4 and a 2019 CPU.
 
