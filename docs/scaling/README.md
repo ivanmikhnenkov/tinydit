@@ -19,8 +19,9 @@ Weights: [huggingface.co/ivanmikhnenkov/tinydit-512](https://huggingface.co/ivan
 
 ![samples of the 512 px model](showcase.jpg)
 
-Twelve samples of the 512 px model, picked by hand from four seeds of 76 fixed prompts (`prompts/sheets512.tsv`).
-The right column is 416×640, shown at 80%. 50 Euler steps, CFG 4, shift 2.8.
+Thirteen samples of the 512 px model, picked by hand from four seeds of 76 fixed prompts (`prompts/sheets512.tsv`).
+Each row is fitted to the figure's width, so samples are shown at 63% to 100% of their size. 50 Euler steps, CFG 4,
+shift 2.8.
 
 <details><summary>Prompts and seeds, left to right and top to bottom</summary>
 
@@ -254,3 +255,10 @@ python scripts/serve_runs.py                                                    
 
 The 0.38M row comes from an extra snapshot at step 2,000 (`--ema-snapshot-every 2000` for the first steps). The run
 directory's files and their keys: `notes/RUNFILES.md`. The live page for a multi-GPU run is `monitor.html`.
+
+The cache build splits each source into one part per GPU, decodes in a process pool and deletes shards after use; a
+stop (SIGTERM or Ctrl-C) checkpoints every lane and the same command resumes. The gated Pexels tars go into
+`$SHARDS/pexels/` first. It encodes with bf16 AE weights (`AE_DTYPE=bf16`): about twice as fast as fp32 weights under
+autocast, with the same reconstruction PSNR (33.22 dB on 48 test images, latents within 0.85% rms).
+`python scripts/cache_samples.py --cache out/cache/c512 --n 300 --out out/viewer --models out/models` decodes 300
+training rows in the training mix, to look at what the model trains on.

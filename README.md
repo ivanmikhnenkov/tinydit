@@ -1,12 +1,24 @@
-# tinydit
+<h1 align="center">TinyDiT</h1>
 
-A 210M-parameter text-to-image diffusion transformer trained from scratch: 400k steps at 256 px on one GPU,
-then a fine-tune to 512 px on eight. The autoencoder (FLUX.2) and the text encoder (flan-t5-base) are frozen.
+<p align="center">by <a href="https://ivanmikhnenkov.com">Ivan Mikhnenkov</a></p>
 
-![samples of the 512 px model](docs/scaling/showcase.jpg)
+<p align="center">
+  A 210M-parameter text-to-image diffusion transformer trained from scratch at 256 px on one GPU,<br>
+  then fine-tuned to 512 px on eight. Frozen FLUX.2 autoencoder and flan-t5-base text encoder.
+</p>
 
-The 512 px model. These twelve are picked by hand from four seeds of 76 fixed prompts; the comparisons with the
-256 px model under [Results](#results) and in [docs/scaling](docs/scaling/README.md) are not picked.
+<p align="center">
+  <a href="https://huggingface.co/spaces/ivanmikhnenkov/tinydit"><img src="docs/assets/demo.svg" alt="Try the demo" height="44"></a>
+  <a href="https://huggingface.co/ivanmikhnenkov/tinydit-512"><img src="docs/assets/weights-512.svg" alt="Weights, 512 px" height="44"></a>
+  <a href="https://huggingface.co/ivanmikhnenkov/tinydit-256"><img src="docs/assets/weights-256.svg" alt="Weights, 256 px" height="44"></a>
+</p>
+
+![Thirteen samples of the 512 px model](docs/scaling/showcase.jpg)
+
+<p align="center"><sub>
+  Thirteen samples of the 512 px model, picked by hand from four seeds of 76 fixed prompts.
+  The comparisons under <a href="#results">Results</a> and in <a href="docs/scaling/README.md">docs/scaling</a> are not picked.
+</sub></p>
 
 Three stages, one page each:
 
@@ -15,7 +27,7 @@ Three stages, one page each:
 2. **Scaling** to 8 GPUs and 512 px: [docs/scaling](docs/scaling/README.md).
 3. **RL post-training** (DGPO) on the 256 px model: [docs/rl](docs/rl/README.md).
 
-🤗 Weights: [tinydit-512](https://huggingface.co/ivanmikhnenkov/tinydit-512) (current) and [tinydit-256](https://huggingface.co/ivanmikhnenkov/tinydit-256) (the base it was fine-tuned from) · 🎨 Demo: [huggingface.co/spaces/ivanmikhnenkov/tinydit](https://huggingface.co/spaces/ivanmikhnenkov/tinydit) · 🌐 Author: [ivanmikhnenkov.com](https://ivanmikhnenkov.com)
+Both models run with diffusers:
 
 ```python
 from diffusers import DiffusionPipeline
@@ -32,14 +44,14 @@ pipeline are custom code in `hub/`, hence `custom_pipeline` and `trust_remote_co
 
 ### Scaling: 512 px on 8 GPUs
 
-The 256 px weights fine-tuned on 8× RTX 5090: 65k steps at batch 192, 12.6 epochs over one million images, 58% of
-them with people; 6.2 hours of training, 647 img/s on eight cards (95% of eight times one card).
+The 256 px weights fine-tuned on 8× RTX 5090 for 6.2 hours: 65k steps at batch 192, 12.6 epochs over one million
+images (58% with people), 647 img/s (95% of eight times one card).
 
 - **Scores** on 2,231 held-out photo and caption pairs, against the 256 px model enlarged 2× (lower is better):
   FD-DINOv2 −7.3% (people −8.7%), FID −10.1%.
 - **Vote** with shuffled sides, one voter (me): shrunk to 256 px, the 512 px model won 17 to 6 on people and tied on
   the rest (6 to 7); at full size it won 42 to 4.
-- **Where the gain came from:** 80% of the gain on full-size crops came in the first 3% of the run.
+- **When:** 80% of the gain on full-size crops came in the first 3% of the run.
 
 The trainer and its measured scaling, the ablations with their predictions, all scores and what did not improve:
 [docs/scaling](docs/scaling/README.md).
@@ -50,8 +62,8 @@ Left of each pair the 256 px model enlarged 2×, right the 512 px model; fixed p
 Readable text, clock faces and exact counts still fail. Faces are whole, but eyes, teeth and hands are often wrong:
 four seeds of every hard prompt, for both models, are in [docs/scaling](docs/scaling/README.md#results).
 
-The 512 px weights are for 512 px. Sampled at 256 px they score 23% worse on FD-DINOv2 than the 256 px model at its
-own size and frame the image like a crop of a larger one; for 256 px images use `tinydit-256`.
+The 512 px weights are for 512 px. Sampled at 256 px they score 23% worse on FD-DINOv2 than `tinydit-256` and frame
+the image like a crop of a larger one.
 
 ### Pretraining at 256 px
 
@@ -129,7 +141,7 @@ rejected sets and why in `notes/2026-09-02_dataset_research.md`).
   nearest shape (mean crop 3–5%); 4:3 and 3:4 frames go square half the time and FLUX squares are spread
   over all shapes, so no bucket is dominated by one source. Wider than 2:1 is dropped (~1%).
 - **Captions per sample**: 50% long, 40% short, 10% empty.
-- **Storage**: images are streamed, bucketed, encoded to a 64 KB latent and deleted; 4.1M images ≈ 265 GB.
+- **Storage**: images are streamed, bucketed, encoded to a 64 KB latent and deleted; 4.2M images ≈ 265 GB.
 - **Held out**: the first 1,000 rows of each source are never trained on; they give the validation loss,
   the unseen-caption grids and the FID references. `prompts/novel.txt` holds hand-written compositions.
 
@@ -166,68 +178,7 @@ keeps the pretrained model's `stats.json`. Layout: `notes/CONTRACTS.md`.
 PickScore and HPSv2.1 are the reward-model family of the RL stage, so their pretraining curves
 are its baselines. Every chart has an ⓘ explaining the metric, its direction and range.
 
-## Run
+## Reproduce
 
-Everything heavy lives under `out/` and is git-ignored; a clone plus the commands below reproduces the runs. Sources
-for each decision are in `notes/`.
-
-Everything runs in the Docker image (CUDA 12.8 for Blackwell, torch 2.11, a C compiler for compile).
-The volume is mounted at the same path as on the host and commands run as the host user.
-
-```bash
-docker/run.sh build && docker/run.sh up
-docker/run.sh exec 'python -m tinydit.ae'                                              # frozen AEs
-docker/run.sh exec 'python -c "from tinydit import text; text.fetch(\"out/models/t5\")"'
-docker/run.sh exec 'python scripts/fetch_metric_models.py'                             # CLIP, PickScore, HPSv2.1, DINOv2, Inception, Faster R-CNN
-
-docker/run.sh exec 'python -m tinydit.ingest coco    --cache out/cache/run1'           # each source resumable, run in parallel
-docker/run.sh exec 'python -m tinydit.ingest pexels  --cache out/cache/run1 --workers 64'
-docker/run.sh exec 'python -m tinydit.ingest pexels2 --cache out/cache/run1'           # gated set: accept its terms on HF first
-docker/run.sh exec 'python -m tinydit.ingest flux    --cache out/cache/run1 --target 1200000'
-docker/run.sh exec 'python -m tinydit.ingest merge   --cache out/cache/run1 --remove-src'
-docker/run.sh exec 'python -m tinydit.ingest check   --cache out/cache/run1'
-
-docker/run.sh exec 'python -m tinydit.train --run run1 --cache out/cache/run1 --config run1'
-cd .. && python3 -m http.server 7180 --bind 127.0.0.1        # http://localhost:7180/tinydit/dashboard.html?run=run1
-
-docker/run.sh exec 'python -m tinydit.sample --ckpt out/runs/run1/ema_0100000.safetensors --sets NOVEL=prompts/novel.txt --out out/novel.png --shape 320x208'
-```
-
-`python -m tinydit.playground --run run1 --port 7181` (host venv, next to the trainer) serves
-`playground.html` at http://localhost:7181/: generate from any prompt with the newest EMA snapshot, watch
-the intermediate states and predictions along the sampling schedule, and inspect cross-attention per word
-(including the learned null slots) and the register tokens, per block and per step.
-
-The 512 px cache on one machine with N GPUs (each source split into N parts, decode in a process pool,
-resumable, shards deleted after use); the gated Pexels tars go into `$SHARDS/pexels/` first:
-
-```bash
-MODELS=out/models SHARDS=out/shards scripts/ingest512.sh out/cache/c512 8      # then merge and check
-python scripts/cache_samples.py --cache out/cache/c512 --n 300 --out out/viewer --models out/models
-```
-
-The launcher encodes with bf16 AE weights (`AE_DTYPE=bf16`): about twice as fast as fp32 weights under
-autocast, with the same reconstruction PSNR (33.22 dB on 48 test images, latents within 0.85% rms). A stop
-(SIGTERM or Ctrl-C) checkpoints every lane; the same command resumes. Training and scoring the 512 px stage:
-[docs/scaling](docs/scaling/README.md#reproduce).
-
-`scripts/launch_run1.sh` waits for the ingests, merges, checks and starts the run; `scripts/append_pexels2.sh`
-adds a source that finished later (`merge --append`, whitening statistics untouched) and resumes from
-`ckpt_last.pt`. Long jobs: `nohup docker/run.sh exec '...' > out/logs/<name>.log &`.
-The HF token is read from a `.tinydit_token` file in the volume (`HF_TOKEN=...`, mode 0600), outside the repo.
-
-## Layout
-
-```
-src/tinydit/   ae.py text.py model.py flow.py schedule.py data.py train.py sample.py metrics.py ingest.py rope.py playground.py
-scripts/       hfpeek.py tfrecord_peek.py  (dataset survey)   bench_step.py   fetch_metric_models.py
-               launch_run1.sh append_pexels2.sh
-src/tinydit/rl/ train.py dgpo.py grpo.py rollout.py rewards.py reward_stage2.py judges.py   (RL post-training, see docs/rl/)
-scripts/rl/    launch_stage2.sh passk.py prompt_band.py judge_evals.py sanity_checks.py summarize_run.py make_figures.py diagnostics*.sh
-prompts/rl_stage2/ train.json train_band.json eval.json
-hub/           diffusers export of the Hub repos: transformer_tinydit.py pipeline_tinydit.py export.py parity.py model_card.md model_card_512.md
-docker/        Dockerfile run.sh          prompts/novel.txt          dashboard.html          notes/          out/ (ignored)
-512 px stage (docs/scaling/): scripts/ train512.sh ingest512.sh cache_samples.py box_setup.sh gpumon.py ddp_parity.py serve_runs.py   monitor.html
-               scripts/ subset_fd.py baseline_up.py compare_up.py blind_sets.py prompt_sheets.py make_scaling_figures.py make_evolution.py
-               src/tinydit/evalckpt.py   prompts/film512.tsv sheets512.tsv   notes/RUNFILES.md
-```
+Each stage's commands are on its page: [pretraining](docs/pretraining/README.md#reproduce),
+[scaling](docs/scaling/README.md#reproduce), [RL](docs/rl/README.md#reproduce).

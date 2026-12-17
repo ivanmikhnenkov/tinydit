@@ -82,3 +82,38 @@ The training-time shift is worth more than doubling the step count.
 Final validation loss 0.754 (train/held-out gap zero throughout). Weights: `out/runs/run1/ema_0400000.safetensors`
 (bf16 EMA, 418 MB) plus 39 earlier EMA snapshots every 10k steps and the fp32 resume checkpoint. The
 playground (`tinydit.playground`) serves these weights for interactive prompts, trajectories and attention maps.
+
+## Reproduce
+
+The commands run in the Docker image (CUDA 12.8 for Blackwell, torch 2.11, a C compiler for `torch.compile`), with the
+volume mounted at its host path and commands run as the host user. Heavy files go under `out/`, which is git-ignored;
+the sources for each decision are in `notes/`.
+
+```bash
+docker/run.sh build && docker/run.sh up
+docker/run.sh exec 'python -m tinydit.ae'                                              # frozen AEs
+docker/run.sh exec 'python -c "from tinydit import text; text.fetch(\"out/models/t5\")"'
+docker/run.sh exec 'python scripts/fetch_metric_models.py'                             # CLIP, PickScore, HPSv2.1, DINOv2, Inception, Faster R-CNN
+
+docker/run.sh exec 'python -m tinydit.ingest coco    --cache out/cache/run1'           # each source resumable, run in parallel
+docker/run.sh exec 'python -m tinydit.ingest pexels  --cache out/cache/run1 --workers 64'
+docker/run.sh exec 'python -m tinydit.ingest pexels2 --cache out/cache/run1'           # gated set: accept its terms on HF first
+docker/run.sh exec 'python -m tinydit.ingest flux    --cache out/cache/run1 --target 1200000'
+docker/run.sh exec 'python -m tinydit.ingest merge   --cache out/cache/run1 --remove-src'
+docker/run.sh exec 'python -m tinydit.ingest check   --cache out/cache/run1'
+
+docker/run.sh exec 'python -m tinydit.train --run run1 --cache out/cache/run1 --config run1'
+cd .. && python3 -m http.server 7180 --bind 127.0.0.1        # http://localhost:7180/tinydit/dashboard.html?run=run1
+
+docker/run.sh exec 'python -m tinydit.sample --ckpt out/runs/run1/ema_0100000.safetensors --sets NOVEL=prompts/novel.txt --out out/novel.png --shape 320x208'
+```
+
+`python -m tinydit.playground --run run1 --port 7181` (host venv, next to the trainer) serves
+`playground.html` at http://localhost:7181/: generate from any prompt with the newest EMA snapshot, watch
+the intermediate states and predictions along the sampling schedule, and inspect cross-attention per word
+(including the learned null slots) and the register tokens, per block and per step.
+
+`scripts/launch_run1.sh` waits for the ingests, merges, checks and starts the run; `scripts/append_pexels2.sh`
+adds a source that finished later (`merge --append`, whitening statistics untouched) and resumes from
+`ckpt_last.pt`. Long jobs: `nohup docker/run.sh exec '...' > out/logs/<name>.log &`.
+The HF token is read from a `.tinydit_token` file in the volume (`HF_TOKEN=...`, mode 0600), outside the repo.

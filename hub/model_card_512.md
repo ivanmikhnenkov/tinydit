@@ -32,7 +32,7 @@ only where the caption names no person. Same frozen FLUX.2 autoencoder and flan-
 
 ![samples of this model](showcase.jpg)
 
-Twelve samples picked by hand from four seeds of 76 fixed prompts; the right column is 416×640, shown at 80%.
+Thirteen samples picked by hand from four seeds of 76 fixed prompts, shown at 63% to 100% of their size.
 
 ![256 px model enlarged 2x next to this model](before_after.jpg)
 
